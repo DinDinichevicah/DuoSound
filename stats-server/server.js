@@ -31,7 +31,7 @@ const pool = new Pool({
 });
 
 const PORT = process.env.PORT || 10000;
-const COOKIE_SECURE = process.env.NODE_ENV === 'production';
+const COOKIE_SECURE = process.env.COOKIE_SECURE === 'false' ? false : true;
 const COOKIE_SAMESITE = process.env.COOKIE_SAMESITE || (COOKIE_SECURE ? 'none' : 'lax');
 const SESSION_COOKIE = 'duosound_session';
 const STATE_COOKIE = 'duosound_oauth_state';
