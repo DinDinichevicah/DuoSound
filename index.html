@@ -4,9 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DuoSound</title>
+  <style>
+    body { font-family: sans-serif; margin: 16px; background: #1e1510; color: #f5efe6; }
+    h1 { margin-top: 0; }
+    input, audio { width: 100%; margin: 12px 0; }
+    #track { font-size: 1.1em; opacity: 0.85; }
+  </style>
 </head>
 <body>
   <h1>DuoSound</h1>
-  <p>Скоро здесь будет библиотека.</p>
+  <p>Выберите FLAC-файл с устройства:</p>
+  <input type="file" id="picker" accept="audio/*,.flac">
+  <p id="track">Ничего не выбрано</p>
+  <audio id="player" controls></audio>
+
+  <script>
+    const picker = document.getElementById('picker');
+    const player = document.getElementById('player');
+    const track = document.getElementById('track');
+
+    picker.addEventListener('change', () => {
+      const file = picker.files[0];
+      if (!file) return;
+      // Создаём временную ссылку на выбранный файл и отдаём её плееру
+      player.src = URL.createObjectURL(file);
+      track.textContent = file.name;
+      player.play().catch(() => {});
+    });
+  </script>
 </body>
 </html>
