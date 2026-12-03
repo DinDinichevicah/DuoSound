@@ -4,6 +4,15 @@ const { Pool } = require('pg');
 const app = express();
 app.use(express.json());
 
+// Разрешаем запросы из браузера с других адресов (например, с сайта плеера)
+app.use((req, res, next) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Access-Control-Allow-Headers', 'Content-Type, x-api-key');
+  res.set('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: { rejectUnauthorized: false },
