@@ -21,6 +21,8 @@
   <ul id="list"></ul>
   <p id="track">Ничего не выбрано</p>
   <audio id="player" controls></audio>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 3</p>
+  <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:60px"></pre>
 
   <script>
     // Адрес сервера статистики и ключ для записи
@@ -36,12 +38,20 @@
     // Данные текущего прослушивания для статистики
     let currentName = null;
     let playStart = null;
+    const logBox = document.getElementById('log');
+
+    // Пишет события на экран, чтобы было видно, что происходит
+    function log(text) {
+      const time = new Date().toLocaleTimeString('ru-RU');
+      logBox.textContent = time + ' ' + text + '\n' + logBox.textContent;
+    }
 
     function getKey() {
       let key = localStorage.getItem('duoKey');
       if (!key) {
         key = prompt('Введите ключ статистики (один раз, запомнится в браузере):');
         if (key) localStorage.setItem('duoKey', key);
+        log(key ? 'Ключ сохранён' : 'Ключ не введён');
       }
       return key;
     }
@@ -50,6 +60,7 @@
     function report(name, startedAt, seconds, finished) {
       const key = getKey();
       if (!key) return;
+      log('Отправляю: ' + name + ', ' + Math.round(seconds) + ' сек');
       fetch(STATS_URL + '/plays', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-api-key': key },
@@ -60,7 +71,9 @@
           seconds_played: seconds,
           finished: finished,
         }),
-      }).catch(() => {});
+      })
+        .then((r) => log('Сервер ответил: ' + r.status))
+        .catch((e) => log('Ошибка отправки: ' + e.message));
     }
 
     // Записывает текущий трек, если он играл
