@@ -31,6 +31,7 @@
       <button data-page="playlists"><span class="ico">▤</span>Мои плейлисты</button>
       <button data-page="subscriptions"><span class="ico">◉</span>Подписки</button>
       <button data-page="player"><span class="ico">▶</span>Плеер</button>
+      <button data-page="local"><span class="ico">♫</span>Файлы</button>
     </nav></aside>
     <main>
       <section id="homePage">
@@ -123,9 +124,26 @@
       } catch (_) {}
       return null;
     }
+    function extractPlaylistId(value) {
+      try {
+        const url = new URL(String(value || '').trim());
+        if (url.hostname.includes('youtube.com') || url.hostname.endsWith('youtu.be')) return url.searchParams.get('list');
+      } catch (_) {}
+      return null;
+    }
+    function playPlaylist(playlistId) {
+      if (!playlistId) return;
+      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + encodeURIComponent(playlistId) + '&autoplay=1';
+      $('nowTitle').textContent = 'Плейлист YouTube';
+      $('nowChannel').textContent = 'Воспроизведение плейлиста';
+      $('playerUrl').value = 'https://www.youtube.com/playlist?list=' + playlistId;
+      showPage('player');
+    }
     function openVideoUrl(value) {
+      const playlistId = extractPlaylistId(value);
+      if (playlistId) { playPlaylist(playlistId); return; }
       const id = extractVideoId(value);
-      if (!id) { status('Не удалось распознать ссылку. Поддерживаются youtube.com/watch, youtu.be, Shorts и ссылки /live.'); return; }
+      if (!id) { status('Не удалось распознать ссылку. Поддерживаются youtube.com/watch, youtu.be, Shorts, /live и ссылки на плейлисты.'); return; }
       playVideo(id);
     }
     $('openUrlBtn').addEventListener('click', () => openVideoUrl($('videoUrl').value));
