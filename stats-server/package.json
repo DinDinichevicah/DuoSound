@@ -1,6 +1,6 @@
 {
-  "name": "duosound-stats",
-  "version": "1.0.0",
+  "name": "duosound-api",
+  "version": "2.0.0",
   "private": true,
   "main": "server.js",
   "scripts": {
@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "express": "^4.19.2",
+    "googleapis": "^144.0.0",
     "pg": "^8.11.5"
   }
 }
