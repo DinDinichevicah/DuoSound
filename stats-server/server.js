@@ -7,10 +7,10 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 
-const allowedOrigins = (process.env.APP_ORIGINS || process.env.APP_URL || '')
-  .split(',')
-  .map((value) => value.trim())
-  .filter(Boolean);
+const allowedOrigins = [...new Set([
+  process.env.APP_URL || '',
+  ...(process.env.APP_ORIGINS || '').split(','),
+].map((value) => value.trim().replace(/\\/$/, '')).filter(Boolean))];
 
 app.use((req, res, next) => {
   const origin = req.get('origin');
@@ -36,7 +36,7 @@ const COOKIE_SAMESITE = process.env.COOKIE_SAMESITE || (COOKIE_SECURE ? 'none' :
 const SESSION_COOKIE = 'duosound_session';
 const STATE_COOKIE = 'duosound_oauth_state';
 const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
-const FRONTEND_URL = process.env.APP_URL || 'https://duosound.onrender.com';
+const FRONTEND_URL = (process.env.APP_URL || 'https://duosound.onrender.com').replace(/\\/+$/, '');
 const REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `https://duosound.onrender.com/auth/google/callback`;
 
 function cookieOptions(maxAge) {
