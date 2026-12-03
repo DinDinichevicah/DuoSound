@@ -23,6 +23,9 @@
   <audio id="player" controls></audio>
 
   <script>
+    // Адрес сервера статистики и ключ для записи
+    const STATS_URL = 'https://duosound.onrender.com';
+
     const picker = document.getElementById('picker');
     const player = document.getElementById('player');
     const track = document.getElementById('track');
@@ -30,11 +33,52 @@
     let files = [];
     let current = -1;
 
+    // Данные текущего прослушивания для статистики
+    let currentName = null;
+    let playStart = null;
+
+    function getKey() {
+      let key = localStorage.getItem('duoKey');
+      if (!key) {
+        key = prompt('Введите ключ статистики (один раз, запомнится в браузере):');
+        if (key) localStorage.setItem('duoKey', key);
+      }
+      return key;
+    }
+
+    // Отправляет запись о прослушивании на сервер
+    function report(name, startedAt, seconds, finished) {
+      const key = getKey();
+      if (!key) return;
+      fetch(STATS_URL + '/plays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+        body: JSON.stringify({
+          track: name,
+          artist: 'Неизвестно',
+          started_at: startedAt.toISOString(),
+          seconds_played: seconds,
+          finished: finished,
+        }),
+      }).catch(() => {});
+    }
+
+    // Записывает текущий трек, если он играл
+    function finishCurrent(finished) {
+      if (currentName) {
+        report(currentName, playStart, player.currentTime, finished);
+      }
+      currentName = null;
+    }
+
     function play(index) {
       if (index < 0 || index >= files.length) return;
+      finishCurrent(false);
       current = index;
       player.src = URL.createObjectURL(files[index]);
       track.textContent = files[index].name;
+      currentName = files[index].name;
+      playStart = new Date();
       player.play().catch(() => {});
       render();
     }
@@ -55,8 +99,11 @@
       if (files.length) play(0);
     });
 
-    // Когда трек закончился, переходим к следующему
-    player.addEventListener('ended', () => play(current + 1));
+    // Когда трек закончился, записываем его как доигранный и переходим к следующему
+    player.addEventListener('ended', () => {
+      finishCurrent(true);
+      play(current + 1);
+    });
   </script>
 </body>
 </html>
