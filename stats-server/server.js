@@ -60,6 +60,42 @@ function oauthClient() {
   );
 }
 
+function tokenEncryptionKey() {
+  const encoded = process.env.TOKEN_ENCRYPTION_KEY;
+  if (!encoded) throw new Error('Set TOKEN_ENCRYPTION_KEY to a base64-encoded 32-byte key.');
+  const key = Buffer.from(encoded, 'base64');
+  if (key.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes.');
+  return key;
+}
+
+function encryptTokens(tokens) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', tokenEncryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(tokens), 'utf8'), cipher.final()]);
+  return {
+    __encrypted: true,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64'),
+  };
+}
+
+function decryptTokens(payload) {
+  // Accept pre-encryption sessions during a rolling deployment.
+  if (!payload?.__encrypted) return payload;
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    tokenEncryptionKey(),
+    Buffer.from(payload.iv, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(payload.tag, 'base64'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(payload.data, 'base64')),
+    decipher.final(),
+  ]);
+  return JSON.parse(decrypted.toString('utf8'));
+}
+
 function youtubeClient(auth) {
   return google.youtube({ version: 'v3', auth });
 }
@@ -94,11 +130,12 @@ async function requireSession(req, res, next) {
 
 function authenticatedYoutube(session) {
   const auth = oauthClient();
-  auth.setCredentials(session.tokens);
+  const currentTokens = decryptTokens(session.tokens);
+  auth.setCredentials(currentTokens);
   auth.on('tokens', async (tokens) => {
     try {
-      const updated = { ...session.tokens, ...tokens };
-      await pool.query('UPDATE user_sessions SET tokens = $1 WHERE session_id = $2', [updated, session.session_id]);
+      const updated = { ...currentTokens, ...tokens };
+      await pool.query('UPDATE user_sessions SET tokens = $1 WHERE session_id = $2', [encryptTokens(updated), session.session_id]);
     } catch (error) {
       console.error('Token refresh save failed:', error.message);
     }
@@ -192,7 +229,7 @@ app.get('/auth/google/callback', async (req, res) => {
         profile.data.email || null,
         profile.data.name || null,
         profile.data.picture || null,
-        tokens,
+        encryptTokens(tokens),
       ]
     );
 
