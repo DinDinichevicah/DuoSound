@@ -46,11 +46,10 @@ app.post('/plays', async (req, res) => {
 
 const PORT = process.env.PORT || 10000;
 
+// Сначала открываем порт, чтобы Render видел, что сервис работает
+app.listen(PORT, () => console.log('Stats server on port ' + PORT));
+
+// Потом подключаемся к базе; ошибки будут видны в логах
 init()
-  .then(() => {
-    app.listen(PORT, () => console.log('Stats server on port ' + PORT));
-  })
-  .catch((err) => {
-    console.error('Failed to start:', err);
-    process.exit(1);
-  });
+  .then(() => console.log('Database ready'))
+  .catch((err) => console.error('Database error:', err.message));
