@@ -43,7 +43,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 26</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 27</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -124,15 +124,27 @@
     // Строит магическое дерево песни. Каждое прослушивание добавляет одну ветку.
     // Размер и форма зависят только от прослушиваний и названия, не от места на карте.
     // 0 — семечко, 1 — росточек с цветком, дальше — дерево, которое растёт без предела.
-    // Рисует сужающуюся кривую (толстая у начала, тонкая у конца) из наложенных кругов
+    // Рисует сужающуюся кривую (толстая у начала, тонкая у конца) одной гладкой формой
     function taperCurve(c, x0, y0, cx, cy, x1, y1, w0, w1, steps) {
+      const left = [], right = [];
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         const x = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1;
         const y = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1;
-        const r = Math.max(0.4, (w0 + (w1 - w0) * t) / 2);
-        c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+        const dx = 2 * (1 - t) * (cx - x0) + 2 * t * (x1 - cx);
+        const dy = 2 * (1 - t) * (cy - y0) + 2 * t * (y1 - cy);
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const r = Math.max(0.3, (w0 + (w1 - w0) * t) / 2);
+        left.push([x + nx * r, y + ny * r]);
+        right.push([x - nx * r, y - ny * r]);
       }
+      const pts = left.concat(right.reverse());
+      c.beginPath();
+      c.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+      c.closePath();
+      c.fill();
     }
 
     function buildTree(name, plays) {
@@ -262,7 +274,7 @@
         fx.moveTo(n.x, n.y);
         fx.quadraticCurveTo(n.cx, n.cy, n.x2, n.y2);
         fx.stroke();
-        if (n.w > 2) {
+        if (n.w > 2 && !n.root) {
           fx.strokeStyle = `hsla(${barkH}, 30%, 40%, 0.3)`;
           fx.lineWidth = Math.max(1, n.w * 0.22);
           fx.beginPath();
@@ -281,24 +293,27 @@
         }
       }
 
-      // 2a. Текстура коры: прожилки и сучки на толстых ветвях и стволе
+      // 2a. Текстура коры: короткие штрихи и мягкие сучки вдоль толстых веток (без длинных линий и швов)
       for (const n of order) {
         if (n.w < 6) continue;
-        const lines = Math.round(n.w * 0.7);
-        for (let j = 0; j < lines; j++) {
-          const ox = -n.w * 0.45 + (j + 0.5) * (n.w * 0.9 / lines);
-          fx.strokeStyle = next() < 0.5 ? `hsla(${barkH}, 30%, 45%, 0.25)` : `hsla(${barkH}, 30%, 5%, 0.5)`;
-          fx.lineWidth = 0.8;
+        const dashes = Math.min(80, Math.round(n.len / (n.w * 0.35)));
+        for (let j = 0; j < dashes; j++) {
+          const t = (j + next()) / dashes;
+          const ox = (next() - 0.5) * n.w * 0.8;
+          const px = (1 - t) * (1 - t) * n.x + 2 * (1 - t) * t * n.cx + t * t * n.x2 + ox;
+          const py = (1 - t) * (1 - t) * n.y + 2 * (1 - t) * t * n.cy + t * t * n.y2;
+          fx.strokeStyle = next() < 0.5 ? `hsla(${barkH}, 30%, 40%, 0.18)` : `hsla(${barkH}, 30%, 6%, 0.35)`;
+          fx.lineWidth = 0.7;
           fx.beginPath();
-          fx.moveTo(n.x + ox, n.y);
-          fx.quadraticCurveTo(n.cx + ox, n.cy, n.x2 + ox * 0.8, n.y2);
+          fx.moveTo(px, py);
+          fx.lineTo(px + (next() - 0.5) * 1.5, py - n.w * 0.25);
           fx.stroke();
         }
-        if (next() < 0.7) {
+        if (next() < 0.5) {
           const t = 0.3 + next() * 0.4;
-          const kx = n.x + (n.x2 - n.x) * t + n.w * 0.2, ky = n.y + (n.y2 - n.y) * t;
-          fx.fillStyle = `hsl(${barkH} 25% 6%)`;
-          fx.beginPath(); fx.ellipse(kx, ky, n.w * 0.12, n.w * 0.22, 0, 0, Math.PI * 2); fx.fill();
+          const kx = n.x + (n.x2 - n.x) * t + n.w * 0.25, ky = n.y + (n.y2 - n.y) * t;
+          fx.fillStyle = `hsla(${barkH}, 25%, 12%, 0.6)`;
+          fx.beginPath(); fx.ellipse(kx, ky, n.w * 0.07, n.w * 0.12, 0, 0, Math.PI * 2); fx.fill();
         }
       }
 
@@ -408,8 +423,8 @@
       halo.addColorStop(1, 'hsla(0, 0%, 0%, 0)');
       tg.fillStyle = halo;
       tg.fillRect(minX, minY, W, H);
-      tg.fillStyle = 'rgba(5, 10, 20, 0.5)';
-      tg.beginPath(); tg.ellipse(0, 2, W0 * 2.5 + 20, 6, 0, 0, Math.PI * 2); tg.fill();
+      tg.fillStyle = 'rgba(5, 10, 20, 0.35)';
+      tg.beginPath(); tg.ellipse(0, 4, W0 * 1.8 + 30, 10, 0, 0, Math.PI * 2); tg.fill();
       tg.restore();
       tg.drawImage(fg, 0, 0);
       tg.globalCompositeOperation = 'lighter';
