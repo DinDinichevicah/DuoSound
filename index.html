@@ -41,7 +41,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 17</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 18</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -620,14 +620,40 @@
         ox: moveThis ? hit.x : cam.x,
         oy: moveThis ? hit.y : cam.y,
         moved: false,
+        holding: false,
       };
+      // Зажатие на дереве (не в режиме перестановки): через 0.35 сек начинаем добавлять прослушивания
+      if (hit && !moveThis) {
+        drag.holdTimer = setTimeout(() => {
+          drag.holding = true;
+          drag.holdIv = setInterval(() => {
+            const name = hit.name;
+            counts[name] = (counts[name] || 0) + 1;
+            ensureTree(name);
+            updateTree(name);
+          }, 120);
+        }, 350);
+      }
       canvas.setPointerCapture(e.pointerId);
     });
+    function stopHold(d) {
+      clearTimeout(d.holdTimer);
+      clearInterval(d.holdIv);
+    }
     canvas.addEventListener('pointermove', (e) => {
-      if (!drag) return;
+      if (!drag) {
+        // Наведение: подсказка и курсор над деревом
+        const hit = treeAt(toCanvas(e));
+        canvas.style.cursor = hit && !moveMode ? 'pointer' : (moveMode ? 'move' : 'grab');
+        if (hit) info.textContent = hit.name + ' — прослушиваний: ' + (counts[hit.name] || 0) + '. Зажмите, чтобы добавить';
+        return;
+      }
       const p = toCanvas(e);
       const dx = (p.x - drag.sx) / cam.z, dy = (p.y - drag.sy) / cam.z;
-      if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 5) drag.moved = true;
+      if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 5 && !drag.moved) {
+        drag.moved = true;
+        stopHold(drag);
+      }
       if (!drag.moved) return;
       if (drag.moveThis) {
         drag.tree.x = drag.ox + dx;
@@ -639,7 +665,11 @@
     });
     canvas.addEventListener('pointerup', () => {
       if (!drag) return;
-      if (!drag.moved && drag.tree) {
+      stopHold(drag);
+      if (drag.holding && drag.tree) {
+        // Отпустили после зажатия: сохраняем итоговое число на сервере
+        saveManual(drag.tree.name, counts[drag.tree.name]);
+      } else if (!drag.moved && drag.tree) {
         // Нажатие на дерево: спрашиваем новое число прослушиваний
         const name = drag.tree.name;
         const v = prompt('Сколько прослушиваний у «' + name + '»?', String(counts[name] || 0));
