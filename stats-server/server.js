@@ -31,6 +31,13 @@ async function init() {
       created_at TIMESTAMPTZ DEFAULT now()
     )
   `);
+  // Ручные правки числа прослушиваний: если песня есть здесь, её число берётся отсюда
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS manual_counts (
+      track TEXT PRIMARY KEY,
+      plays INTEGER NOT NULL
+    )
+  `);
 }
 
 app.get('/', (req, res) => {
@@ -65,11 +72,34 @@ app.get('/counts', async (req, res) => {
   }
   try {
     const result = await pool.query(
-      'SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track'
+      `SELECT COALESCE(m.track, c.track) AS track, COALESCE(m.plays, c.plays) AS plays
+       FROM (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track) c
+       FULL OUTER JOIN manual_counts m ON m.track = c.track`
     );
     const out = {};
     for (const row of result.rows) out[row.track] = row.plays;
     res.json(out);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: 'db' });
+  }
+});
+
+// Ручная правка числа прослушиваний для песни
+app.post('/manual', async (req, res) => {
+  if (req.get('x-api-key') !== process.env.API_KEY) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const { track, plays } = req.body || {};
+  if (!track || typeof plays !== 'number' || plays < 0) {
+    return res.status(400).json({ error: 'bad input' });
+  }
+  try {
+    await pool.query(
+      'INSERT INTO manual_counts (track, plays) VALUES ($1, $2) ON CONFLICT (track) DO UPDATE SET plays = EXCLUDED.plays',
+      [track, Math.round(plays)]
+    );
+    res.json({ ok: true });
   } catch (err) {
     console.error(err.message);
     res.status(500).json({ error: 'db' });

@@ -25,7 +25,12 @@
   <audio id="player" controls></audio>
   <canvas id="forest" width="720" height="480"></canvas>
   <p id="info"></p>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 7</p>
+  <div style="text-align:center;margin:8px 0">
+    <input id="editName" placeholder="Название песни (как в файле)" style="width:60%">
+    <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
+    <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
+  </div>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 8</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -315,6 +320,32 @@
     document.getElementById('resetKey').addEventListener('click', () => {
       localStorage.removeItem('duoKey');
       log('Ключ сброшен, введите новый при следующей записи');
+    });
+
+    // Ручная правка числа прослушиваний: заменяет автоматический счёт для этой песни
+    document.getElementById('savePlays').addEventListener('click', async () => {
+      const name = document.getElementById('editName').value.trim();
+      const plays = Number(document.getElementById('editPlays').value);
+      const key = getKey();
+      if (!name || !key || !Number.isFinite(plays) || plays < 0) {
+        log('Проверьте название, число и ключ');
+        return;
+      }
+      try {
+        const r = await fetch(STATS_URL + '/manual', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+          body: JSON.stringify({ track: name, plays: plays }),
+        });
+        log('Правка числа: ' + r.status);
+        if (r.ok) {
+          counts[name] = plays;
+          ensureTree(name);
+          if (name === shownName) updateTree(name);
+        }
+      } catch (e) {
+        log('Ошибка правки: ' + e.message);
+      }
     });
 
     info.textContent = 'Выберите песню, чтобы увидеть её дерево';
