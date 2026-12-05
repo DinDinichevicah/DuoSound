@@ -43,7 +43,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 30</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 31</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -373,7 +373,7 @@
         fx.beginPath(); fx.arc(fxp, fyp, 2.5, 0, Math.PI * 2); fx.fill();
       } else {
         // 3. Листва на концах веток. Форма и цвет зависят от породы.
-        const perTip = (P.kind === 'palm' ? 5 : 6) + Math.round(growth * 16);
+        const perTip = Math.round(((P.kind === 'palm' ? 5 : 6) + growth * 16) * (P.leaf === 'petal' ? 0.5 : 1));
         const rad = 12 + growth * 34 + P.spread * 10;
         for (const n of tips) {
           for (let i = 0; i < perTip; i++) {
@@ -404,7 +404,7 @@
               for (let k2 = 0; k2 < 5; k2++) {
                 const ang = (k2 / 5) * Math.PI * 2 + next() * 0.3;
                 fx.beginPath();
-                fx.ellipse(x + Math.cos(ang) * rx, y + Math.sin(ang) * rx, rx * 0.9, rx * 0.5, ang, 0, Math.PI * 2);
+                fx.ellipse(x + Math.cos(ang) * rx * 0.8, y + Math.sin(ang) * rx * 0.8, rx * 0.6, rx * 0.35, ang, 0, Math.PI * 2);
                 fx.fill();
               }
             } else if (P.leaf === 'needle') {
@@ -578,13 +578,13 @@
         for (let attempt = 0; attempt < 2000 && !done; attempt++) {
           if (placed.length === 0) { t.x = cx; t.y = cy; done = true; break; }
           // Радиус растёт с попытками: сначала пробуем center, потом всё дальше
-          const spread = 40 + attempt * 4;
+          const spread = 40 + attempt * 2;
           const dist = spread * Math.pow(rnd(), 0.7);
           // Чаще нижняя половина (ближе к зрителю), поэтому мелкие деревья стоят перед крупными
           const angle = rnd() < 0.7 ? Math.PI * (0.05 + rnd() * 0.9) : rnd() * Math.PI * 2;
           const x = cx + Math.cos(angle) * dist * 1.3;
           const y = cy + Math.sin(angle) * dist * 0.85;
-          const clash = placed.some((o) => Math.hypot(o.x - x, o.y - y) < radiusOf(o) + radiusOf(t) + 6);
+          const clash = placed.some((o) => Math.hypot(o.x - x, o.y - y) < (radiusOf(o) + radiusOf(t)) * 0.75);
           if (!clash) { t.x = x; t.y = y; done = true; }
         }
         placed.push(t);
