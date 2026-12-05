@@ -224,13 +224,13 @@ scene.add(ground);
 
 const songs = new Map(); // название → { name, plays, mood, group, species }
 
-function setSong(name, plays, mood) {
+function setSong(name, plays, mood, doLayout = true) {
   const old = songs.get(name);
   if (old) scene.remove(old.group);
   const { group, species } = buildTree(name, plays, mood);
   scene.add(group);
   songs.set(name, { name, plays, mood, group, species });
-  layout();
+  if (doLayout) layout();
   return species;
 }
 
@@ -302,6 +302,16 @@ $('add').onclick = () => {
   const species = setSong(name, plays, $('mood').value);
   $('info').textContent = name + ' — ' + species + ', прослушиваний: ' + plays + '. Деревьев в лесу: ' + songs.size;
 };
+
+// ================= СВЯЗЬ С ОСНОВНЫМ САЙТОМ =================
+const embed = new URLSearchParams(location.search).has('embed');
+if (embed) $('ui').style.display = 'none';
+window.addEventListener('message', (e) => {
+  const d = e.data || {};
+  if (d.type === 'upsert') setSong(d.name, d.plays, d.mood);
+  if (d.type === 'bulk') { for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); }
+});
+if (embed) parent.postMessage({ type: 'ready' }, '*');
 </script>
 </body>
 </html>

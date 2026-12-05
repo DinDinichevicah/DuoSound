@@ -26,8 +26,9 @@
   <ul id="list"></ul>
   <p id="track">Ничего не выбрано</p>
   <audio id="player" controls></audio>
-  <canvas id="forest" width="720" height="480"></canvas>
-  <div class="zoom">
+  <iframe id="forest3d" src="forest3d.html?embed=1" style="width:100%;height:520px;border:0;border-radius:12px"></iframe>
+  <canvas id="forest" width="720" height="480" style="display:none"></canvas>
+  <div class="zoom" style="display:none">
     <button id="zin">+</button>
     <button id="zout">−</button>
     <button id="zreset">Сбросить вид</button>
@@ -41,10 +42,11 @@
     <button id="fullscreen">На весь экран</button>
   </div>
   <p id="info"></p>
-  <p style="font-size:0.85em;opacity:0.7;text-align:center">Тянуть фон — сдвинуть лес. Нажать на дерево — изменить число прослушиваний. Колесо — масштаб.</p>
+  <p style="font-size:0.85em;opacity:0.7;text-align:center">Крути лес мышью. Число прослушиваний и настроение песни правятся ниже.</p>
   <div style="text-align:center;margin:8px 0">
     <input id="editName" placeholder="Название песни (как в файле)" style="width:60%">
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
+    <select id="editMood"><option value="energetic">энергичное</option><option value="sad">грустное</option><option value="calm">спокойное</option></select>
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
   <p style="font-size:0.85em;opacity:0.7">Версия плеера: 34</p>
@@ -72,6 +74,17 @@
     let playStart = null;
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
+    // ----- связь с 3D-лесом (iframe) -----
+    const forestFrame = document.getElementById('forest3d');
+    const moods = JSON.parse(localStorage.getItem('duoMoods') || '{}');
+    let forestReady = false;
+    function sendForest(msg) { if (forestReady) forestFrame.contentWindow.postMessage(msg, '*'); }
+    function sendAll() {
+      sendForest({ type: 'bulk', items: Object.keys(counts).map(n => ({ name: n, plays: counts[n] || 0, mood: moods[n] || 'energetic' })) });
+    }
+    window.addEventListener('message', (e) => {
+      if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'ready') { forestReady = true; sendAll(); }
+    });
     let moveMode = false;
     let selectMode = false;     // режим выделения: клик отмечает дерево
     const selected = new Set();
@@ -574,6 +587,7 @@
     // Расставляет все деревья: большие ближе к центру, место у каждого случайное,
     // но с тяготением к центру. Случайность задаётся названием, поэтому лес не прыгает при перезагрузке.
     function layoutForest() {
+      return; // раскладку теперь делает 3D-лес
       const list = [...trees.values()].sort((a, b) => radiusOf(b) - radiusOf(a));
       if (!list.length) return;
       const cx = WORLD_W / 2, cy = WORLD_H / 2;
@@ -604,6 +618,7 @@
     // Создаёт или перестраивает дерево, если число прослушиваний изменилось
     function ensureTree(name) {
       const plays = counts[name] || 0;
+      sendForest({ type: 'upsert', name, plays, mood: moods[name] || 'energetic' });
       const old = trees.get(name);
       if (old && old.plays === plays) return old;
       const t = buildTree(name, plays);
@@ -725,6 +740,7 @@
       for (const name of names) ensureTree(name);
       layoutForest();
       if (shownName) updateTree(shownName);
+      sendAll();
     }
 
     function getKey() {
@@ -861,6 +877,8 @@
     document.getElementById('savePlays').addEventListener('click', () => {
       const name = document.getElementById('editName').value.trim();
       const plays = Number(document.getElementById('editPlays').value);
+      const mood = document.getElementById('editMood').value;
+      if (name) { moods[name] = mood; localStorage.setItem('duoMoods', JSON.stringify(moods)); }
       saveManual(name, plays);
     });
 
