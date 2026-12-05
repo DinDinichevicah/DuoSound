@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DuoSound — 3D лес (тест)</title>
+<style>
+  body { margin: 0; background: #16261f; color: #dfe; font-family: system-ui, sans-serif; overflow: hidden; }
+  #ui { position: fixed; top: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; z-index: 2; }
+  #ui input, #ui select, #ui button { padding: 6px; border-radius: 6px; border: 0; }
+  #info { font-size: 13px; opacity: .85; margin-left: auto; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="ui">
+  <input id="name" placeholder="название песни" size="22">
+  <input id="plays" type="number" min="0" value="100" style="width:90px">
+  <select id="mood">
+    <option value="energetic">энергичное</option>
+    <option value="sad">грустное</option>
+    <option value="calm">спокойное</option>
+  </select>
+  <button id="add">добавить / обновить</button>
+  <span id="info"></span>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ================= ПРАВИЛА ГЕНЕРАЦИИ =================
+const MAX_BRANCHES = 1000;      // веток не больше 1000 (ветка = 3 вытянутых полигона)
+const MAX_PARTICLES = 1000;     // частиц не больше 1000 (одна на прослушивание)
+const MAX_FIREFLIES = 500;      // светлячков не больше 500
+const LIANA_EVERY = 10;         // одна лиана на 10 прослушиваний
+const FIREFLY_EVERY = 10;       // после 1000 прослушиваний: один светлячок на 10 прослушиваний
+const SMALL_FROM = 30;          // деревья до 30 прослушиваний могут стоять под большими
+
+// 10 пород; порода выбирается из хэша названия
+const SPECIES = [
+  { name: 'дуб',           h: [4, 6], spread: 1.0, droop: 0 },
+  { name: 'берёза',        h: [6, 8], spread: 0.5, droop: 0 },
+  { name: 'ива',           h: [4, 5], spread: 1.3, droop: 0.5 },
+  { name: 'двойной ствол', h: [5, 7], spread: 0.9, droop: 0, double: true },
+  { name: 'спираль',       h: [5, 7], spread: 0.8, droop: 0, twist: true },
+  { name: 'ель',           h: [7, 9], spread: 0.4, droop: -0.1 },
+  { name: 'пальма',        h: [6, 8], spread: 1.5, droop: 0.8, palm: true },
+  { name: 'сакура',        h: [4, 5], spread: 1.1, droop: 0.2 },
+  { name: 'баньян',        h: [3, 4], spread: 1.6, droop: 0.4, roots: true },
+  { name: 'кристалл',      h: [4, 6], spread: 0.6, droop: 0, crystal: true },
+];
+
+// настроения: выбираются вручную на каждую песню
+const MOODS = {
+  energetic: { leaves: [0xff4fa3, 0xffb020, 0x7cff4f, 0x3ad0ff], trunk: 0x8a5a3c, winding: true,  spreadK: 1,   droopK: 1,   particle: 0xffd27a },
+  sad:       { leaves: [0x6b6b6b, 0x8a8a8a, 0x4f4f4f],           trunk: 0x555555, winding: false, spreadK: 0.5, droopK: 0,   particle: 0xbbbbbb },
+  // спокойное: пастель, обычный ствол — доработаем позже
+  calm:      { leaves: [0xbfe3d0, 0xf5d6e0, 0xd7d0f5, 0xfbeec0], trunk: 0xd9c4b0, winding: false, spreadK: 1,   droopK: 0.5, particle: 0xffffff },
+};
+
+// ================= ВСПОМОГАТЕЛЬНОЕ =================
+// хэш строки (отпечаток текста): одно и то же название всегда даёт одно и то же число
+function hash(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+// генератор случайных чисел из семени: одно семя — одна и та же последовательность
+function rng(seed) {
+  return function () {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
+
+// ================= ПОСТРОЕНИЕ ДЕРЕВА =================
+function buildTree(name, plays, mood) {
+  const seed = hash(name);
+  const r = rng(seed);
+  const sp = SPECIES[seed % SPECIES.length];
+  const M = MOODS[mood] || MOODS.energetic;
+  const spread = sp.spread * M.spreadK;
+  const droop = sp.droop * M.droopK;
+  const leafColors = M.leaves.map(c => new THREE.Color(c));
+  const trunkColor = new THREE.Color(M.trunk);
+  const lianaColor = new THREE.Color(0x2e7d32);
+
+  const pos = [], col = [];
+  const tri = (a, b, c, color) => {
+    pos.push(...a, ...b, ...c);
+    for (let k = 0; k < 3; k++) col.push(color.r, color.g, color.b);
+  };
+  // «шип»: три полигона от кольца у основания к точке
+  const spike = (base, tip, rad, color) => {
+    const ring = [0, 1, 2].map(k => {
+      const a = k / 3 * Math.PI * 2;
+      return [base[0] + Math.cos(a) * rad, base[1], base[2] + Math.sin(a) * rad];
+    });
+    tri(ring[0], ring[1], tip, color);
+    tri(ring[1], ring[2], tip, color);
+    tri(ring[2], ring[0], tip, color);
+  };
+
+  const H = (sp.h[0] + r() * (sp.h[1] - sp.h[0])) * (1 + 0.15 * Math.log10(1 + plays));
+  const trunkR = 0.12 + 0.05 * Math.log10(1 + plays);
+
+  // ствол (шестигранный конус); у двойного ствола два
+  const trunks = sp.double ? [[0, 0, 1], [0.6, 0.3, 0.8]] : [[0, 0, 1]];
+  for (const [ox, oz, k] of trunks) {
+    const h = H * k;
+    for (let s = 0; s < 6; s++) {
+      const a0 = s / 6 * Math.PI * 2, a1 = (s + 1) / 6 * Math.PI * 2;
+      tri([ox + Math.cos(a0) * trunkR, 0, oz + Math.sin(a0) * trunkR],
+          [ox + Math.cos(a1) * trunkR, 0, oz + Math.sin(a1) * trunkR],
+          [ox, h, oz], trunkColor);
+    }
+  }
+  // корни: толще с ростом; у баньяна их больше
+  const nRoots = sp.roots ? 6 : 3;
+  const rootLen = (0.3 + 0.05 * Math.log10(1 + plays)) * (sp.roots ? 2 : 1);
+  for (let k = 0; k < nRoots; k++) {
+    const a = k / nRoots * Math.PI * 2;
+    spike([Math.cos(a) * trunkR, 0, Math.sin(a) * trunkR], [Math.cos(a) * (trunkR + rootLen), -rootLen * 0.5, Math.sin(a) * (trunkR + rootLen)], trunkR * 0.5, trunkColor);
+  }
+
+  // ветки: одна на каждое прослушивание, но не больше 1000
+  const tips = [];
+  const nB = Math.min(plays, MAX_BRANCHES);
+  for (let i = 0; i < nB; i++) {
+    const t = i / Math.max(1, nB - 1);
+    const y0 = H * (sp.palm ? 0.85 + 0.15 * t : 0.35 + 0.6 * t);
+    const ang = r() * Math.PI * 2 + i * 2.39996 + (sp.twist ? i * 0.3 : 0);
+    const reach = spread * (0.5 + r() * 0.5);
+    const L = (0.6 + r() * 0.6) * (1.2 + 0.4 * (1 - t)) * (0.7 + 0.3 * Math.min(1, plays / 200)) * (sp.crystal ? 1.8 : 1);
+    const x0 = Math.cos(ang) * trunkR * 0.3, z0 = Math.sin(ang) * trunkR * 0.3;
+    const dy = 0.4 + r() * 0.6 - droop * t;
+    let wx = 0, wz = 0;
+    if (M.winding) { wx = Math.sin(i * 1.7) * 0.5; wz = Math.cos(i * 2.3) * 0.5; }
+    const tip = [x0 + Math.cos(ang) * reach * L + wx, y0 + dy * L, z0 + Math.sin(ang) * reach * L + wz];
+    const br = trunkR * (0.5 - 0.3 * t) + 0.03;
+    spike([x0, y0, z0], tip, br, leafColors[i % leafColors.length]);
+    tips.push(tip);
+  }
+
+  // лианы: одна на каждые 10 прослушиваний, свисают с веток
+  const nL = Math.floor(plays / LIANA_EVERY);
+  for (let i = 0; i < nL && tips.length; i++) {
+    const tip = tips[Math.floor(r() * tips.length)];
+    const len = 1.5 + r() * 2.5;
+    spike(tip, [tip[0], tip[1] - len, tip[2]], 0.04, lianaColor);
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geom.computeVertexNormals();
+
+  const group = new THREE.Group();
+  group.add(new THREE.Mesh(geom, MAT));
+
+  // частицы (до 1000) или светлячки (после 1000, по одному на 10, максимум 500)
+  const crownR = radiusOf(plays);
+  const crownY = H * 0.8;
+  const nP = plays <= MAX_PARTICLES ? plays : 0;
+  if (nP) group.add(makePoints(nP, crownR, crownY, M.particle, 0.08, r, 'p'));
+  const nF = plays > MAX_PARTICLES ? Math.min(Math.floor(plays / FIREFLY_EVERY), MAX_FIREFLIES) : 0;
+  if (nF) group.add(makePoints(nF, crownR * 1.3, crownY, 0xd9ff66, 0.14, r, 'f'));
+
+  return { group, species: sp.name };
+}
+
+function makePoints(n, R, cy, color, size, r, kind) {
+  const arr = new Float32Array(n * 3), base = new Float32Array(n * 3), phase = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const u = r() * 2 - 1, a = r() * Math.PI * 2, rad = R * Math.cbrt(r());
+    const s = Math.sqrt(1 - u * u);
+    base[i * 3] = Math.cos(a) * s * rad;
+    base[i * 3 + 1] = cy + u * rad * 0.7;
+    base[i * 3 + 2] = Math.sin(a) * s * rad;
+    arr.set(base.subarray(i * 3, i * 3 + 3), i * 3);
+    phase[i] = r() * Math.PI * 2;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.9 }));
+  p.userData = { base, phase, kind };
+  return p;
+}
+
+function radiusOf(plays) { return 1.5 + Math.min(plays, 1000) / 300; }
+
+// ================= ЛЕС =================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x16261f);
+scene.fog = new THREE.Fog(0x16261f, 80, 220);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 500);
+camera.position.set(0, 30, 60);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 4, 0);
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x224433, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(20, 40, 20);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshStandardMaterial({ color: 0x1d3a31, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const songs = new Map(); // название → { name, plays, mood, group, species }
+
+function setSong(name, plays, mood) {
+  const old = songs.get(name);
+  if (old) scene.remove(old.group);
+  const { group, species } = buildTree(name, plays, mood);
+  scene.add(group);
+  songs.set(name, { name, plays, mood, group, species });
+  layout();
+  return species;
+}
+
+// расстановка: большие ближе к центру, мелкие дальше; до 30 прослушиваний могут стоять под большими
+function layout() {
+  const list = [...songs.values()].sort((a, b) => b.plays - a.plays);
+  const placed = [];
+  for (const s of list) {
+    const rad = radiusOf(s.plays);
+    const norm = Math.min(s.plays, 1000) / 1000;
+    const rr = rng(hash(s.name + '|pos'));
+    let x = 0, z = 0;
+    for (let tries = 0; tries < 60; tries++) {
+      const dist = (1 - norm * 0.8) * 35 * (0.3 + 0.7 * rr());
+      const a = rr() * Math.PI * 2;
+      x = Math.cos(a) * dist; z = Math.sin(a) * dist;
+      const ok = s.plays < SMALL_FROM ||
+        placed.every(p => p.plays < SMALL_FROM || (p.x - x) ** 2 + (p.z - z) ** 2 >= (p.rad + rad) ** 2 * 0.5);
+      if (ok) break;
+    }
+    placed.push({ x, z, rad, plays: s.plays });
+    s.group.position.set(x, 0, z);
+  }
+}
+
+// анимация частиц и светлячков
+function animatePoints(t) {
+  for (const s of songs.values()) {
+    for (const obj of s.group.children) {
+      if (!obj.isPoints) continue;
+      const { base, phase, kind } = obj.userData;
+      const arr = obj.geometry.attributes.position.array;
+      for (let i = 0; i < phase.length; i++) {
+        const k = i * 3, ph = phase[i];
+        if (kind === 'f') {
+          arr[k] = base[k] + Math.cos(t * 0.6 + ph) * 0.5;
+          arr[k + 1] = base[k + 1] + Math.sin(t * 0.9 + ph) * 0.4;
+          arr[k + 2] = base[k + 2] + Math.sin(t * 0.6 + ph) * 0.5;
+        } else {
+          arr[k + 1] = base[k + 1] + Math.sin(t * 0.8 + ph) * 0.15;
+        }
+      }
+      obj.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+}
+
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  controls.update();
+  animatePoints(clock.getElapsedTime());
+  renderer.render(scene, camera);
+}
+loop();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ================= ИНТЕРФЕЙС =================
+const $ = id => document.getElementById(id);
+$('add').onclick = () => {
+  const name = $('name').value.trim();
+  if (!name) return;
+  const plays = Math.max(0, Math.floor(Number($('plays').value) || 0));
+  const species = setSong(name, plays, $('mood').value);
+  $('info').textContent = name + ' — ' + species + ', прослушиваний: ' + plays + '. Деревьев в лесу: ' + songs.size;
+};
+</script>
+</body>
+</html>
