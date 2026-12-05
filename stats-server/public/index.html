@@ -1,0 +1,1051 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DuoSound</title>
+  <style>
+    body { font-family: sans-serif; margin: 16px; background: #1e1510; color: #f5efe6; }
+    h1 { margin-top: 0; }
+    input, audio { width: 100%; margin: 12px 0; }
+    #track { font-size: 1.1em; opacity: 0.85; }
+    #list { list-style: none; padding: 0; margin: 0; }
+    #list li { padding: 10px; border-bottom: 1px solid #3a2e25; cursor: pointer; }
+    #list li.active { color: #ffb86b; font-weight: bold; }
+    #forest { display: block; width: 100%; max-width: 720px; height: auto; margin: 12px auto; border-radius: 12px; background: linear-gradient(#1d3a31, #16261f); touch-action: none; cursor: grab; }
+    #info { text-align: center; font-size: 0.9em; opacity: 0.8; }
+    .zoom { text-align: center; margin: 8px 0; }
+    .zoom button { padding: 8px 14px; margin: 0 4px; }
+    #forest:fullscreen { width: 100vw; height: 100vh; max-width: none; margin: 0; border-radius: 0; }
+  </style>
+</head>
+<body>
+  <h1>DuoSound</h1>
+  <p>Выберите FLAC-файлы с устройства (можно несколько сразу):</p>
+  <input type="file" id="picker" accept="audio/*,.flac" multiple>
+  <ul id="list"></ul>
+  <p id="track">Ничего не выбрано</p>
+  <audio id="player" controls></audio>
+  <canvas id="forest" width="720" height="480"></canvas>
+  <div class="zoom">
+    <button id="zin">+</button>
+    <button id="zout">−</button>
+    <button id="zreset">Сбросить вид</button>
+    <button id="moveMode">Переставлять деревья: выкл</button>
+    <label>Скорость роста: <select id="speed"><option value="10">10 в сек</option><option value="30">30 в сек</option><option value="100">100 в сек</option><option value="300">300 в сек</option><option value="1000">1000 в сек</option></select></label>
+    <button id="selectMode">Выделять деревья: выкл</button>
+    <button id="randLow">Случайно 50–500</button>
+    <button id="randHigh">Случайно 500–2000</button>
+    <button id="clearSel">Снять выделение</button>
+    <button id="layout">Расставить по размеру</button>
+    <button id="fullscreen">На весь экран</button>
+  </div>
+  <p id="info"></p>
+  <p style="font-size:0.85em;opacity:0.7;text-align:center">Тянуть фон — сдвинуть лес. Нажать на дерево — изменить число прослушиваний. Колесо — масштаб.</p>
+  <div style="text-align:center;margin:8px 0">
+    <input id="editName" placeholder="Название песни (как в файле)" style="width:60%">
+    <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
+    <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
+  </div>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 34</p>
+  <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
+  <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
+
+  <script>
+    const STATS_URL = 'https://duosound.onrender.com';
+    let FW = 720, FH = 480;               // размер окна леса на экране (меняется в полноэкранном режиме)
+    const WORLD_W = 2400, WORLD_H = 1600; // размер всего леса
+    const PARTICLE_EVERY = 10;            // одна частица на каждые 10 прослушиваний
+
+    const picker = document.getElementById('picker');
+    const player = document.getElementById('player');
+    const track = document.getElementById('track');
+    const list = document.getElementById('list');
+    const logBox = document.getElementById('log');
+    const canvas = document.getElementById('forest');
+    const g = canvas.getContext('2d');
+    const info = document.getElementById('info');
+
+    let files = [];
+    let current = -1;
+    let currentName = null;
+    let playStart = null;
+    let shownName = null;        // песня, которая играет сейчас
+    let counts = {};             // сколько раз сыграна каждая песня, с сервера
+    let moveMode = false;
+    let selectMode = false;     // режим выделения: клик отмечает дерево
+    const selected = new Set();
+    let growSpeed = 30;          // прослушиваний в секунду при зажатии
+    try { growSpeed = Number(localStorage.getItem('duoSpeed')) || 30; } catch (e) { /* по умолчанию 30 */ }        // режим перестановки деревьев
+    const trees = new Map();     // песня → дерево
+    let savedPos = {};           // сохранённые места деревьев (по названию)
+    try { savedPos = JSON.parse(localStorage.getItem('duoPos') || '{}'); } catch (e) { savedPos = {}; }
+    const cam = { x: WORLD_W / 2, y: WORLD_H / 2, z: 0.6 };
+
+    function log(text) {
+      const time = new Date().toLocaleTimeString('ru-RU');
+      logBox.textContent = time + ' ' + text + '\n' + logBox.textContent;
+    }
+
+    // Название → число: одно и то же название всегда даёт одно и то же число
+    function hash(str) {
+      let h = 2166136261;
+      for (const ch of str) {
+        h ^= ch.codePointAt(0);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    }
+
+    // Генератор «случайных» чисел: одно и то же число → одна и та же последовательность
+    function rng(a) {
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    // Цветовые семейства: у каждого дерева своя крона и своё свечение
+    const FAMILIES = [
+      { canopy: [228, 262], glow: [22, 50], accent: [165, 200] },   // синяя крона, тёплое свечение
+      { canopy: [270, 315], glow: [300, 340], accent: [185, 215] }, // фиолетовая крона, розовое
+      { canopy: [155, 190], glow: [70, 105], accent: [275, 305] },  // бирюзовая, золотисто-лаймовое
+      { canopy: [10, 40], glow: [35, 55], accent: [195, 225] },     // багровая, янтарное
+      { canopy: [240, 265], glow: [180, 205], accent: [320, 350] }, // ночная, холодное голубое
+    ];
+
+    // Породы: у каждой свой характер. Выбираются по названию песни.
+    // fan — сколько уровней делятся на три; droop — свисание; twist — закрутка; zig — зигзаг;
+    // leaf — форма листа; part — какие частицы летают вокруг; kind — особый тип роста
+    const SPECIES = [
+      { name: 'дуб',      trunk: 1.0,  spread: 0.75, shrink: 0.72, lean: 0.10, fan: 1,  droop: 0,    twist: 0,   zig: 0,    tipGlow: 0.15, leaf: 'round',   part: 'sparks' },
+      { name: 'берёза',   trunk: 0.75, spread: 0.28, shrink: 0.78, lean: 0.04, fan: 0,  droop: 0,    twist: 0,   zig: 0,    tipGlow: 0.2,  leaf: 'round',   part: 'fireflies' },
+      { name: 'ива',      trunk: 0.85, spread: 0.6,  shrink: 0.76, lean: 0.12, fan: 1,  droop: 0.45, twist: 0,   zig: 0,    tipGlow: 0.2,  leaf: 'drop',    part: 'fireflies' },
+      { name: 'двойной',  trunk: 1.1,  spread: 0.45, shrink: 0.74, lean: 0.0,  fan: 0,  droop: 0.05, twist: 0,   zig: 0,    tipGlow: 0.25, leaf: 'star',    part: 'pollen', twins: true },
+      { name: 'спираль',  trunk: 0.95, spread: 0.6,  shrink: 0.75, lean: 0.15, fan: 0,  droop: 0,    twist: 0.9, zig: 0,    tipGlow: 0.4,  leaf: 'round',   part: 'sparks' },
+      { name: 'ель',      trunk: 0.8,  spread: 0.5,  shrink: 0.8,  lean: 0.02, fan: 0,  droop: 0.1,  twist: 0,   zig: 0,    tipGlow: 0.1,  leaf: 'needle',  part: 'snow',   kind: 'conifer' },
+      { name: 'пальма',   trunk: 0.7,  spread: 1.5,  shrink: 0.6,  lean: 0.08, fan: 0,  droop: 0.6,  twist: 0,   zig: 0,    tipGlow: 0.1,  leaf: 'frond',   part: 'pollen', kind: 'palm' },
+      { name: 'сакура',   trunk: 0.9,  spread: 0.7,  shrink: 0.74, lean: 0.08, fan: 1,  droop: 0.1,  twist: 0,   zig: 0,    tipGlow: 0.1,  leaf: 'petal',   part: 'petals' },
+      { name: 'баньян',   trunk: 1.2,  spread: 0.85, shrink: 0.7,  lean: 0.05, fan: 2,  droop: 0.15, twist: 0,   zig: 0,    tipGlow: 0.2,  leaf: 'round',   part: 'fireflies', kind: 'banyan' },
+      { name: 'кристалл', trunk: 0.9,  spread: 0.5,  shrink: 0.76, lean: 0.1,  fan: 0,  droop: 0,    twist: 0,   zig: 0.45, tipGlow: 0.5,  leaf: 'diamond', part: 'sparks', kind: 'crystal' },
+    ];
+
+    // Рисует сужающуюся кривую (толстая у начала, тонкая у конца) одной гладкой формой
+    function taperCurve(c, x0, y0, cx, cy, x1, y1, w0, w1, steps) {
+      const left = [], right = [];
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const x = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x1;
+        const y = (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y1;
+        const dx = 2 * (1 - t) * (cx - x0) + 2 * t * (x1 - cx);
+        const dy = 2 * (1 - t) * (cy - y0) + 2 * t * (y1 - cy);
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const r = Math.max(0.3, (w0 + (w1 - w0) * t) / 2);
+        left.push([x + nx * r, y + ny * r]);
+        right.push([x - nx * r, y - ny * r]);
+      }
+      const pts = left.concat(right.reverse());
+      c.beginPath();
+      c.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+      c.closePath();
+      c.fill();
+    }
+
+    // Строит магическое дерево песни. Каждое прослушивание добавляет одну ветку.
+    // Размер и форма зависят только от прослушиваний и названия, не от места на карте.
+    // 0 — семечко, 1 — росточек с цветком, дальше — дерево, которое растёт без предела.
+    function buildTree(name, plays) {
+      const growth = Math.pow(plays / 1000, 0.8);  // 1000 прослушиваний ≈ 1, дальше растёт без предела
+      const next = rng(hash(name) ^ 0x5bd1e995);
+      const pick = (a) => a[0] + next() * (a[1] - a[0]);
+
+      const fam = FAMILIES[Math.floor(next() * FAMILIES.length)];
+      const canopyH = pick(fam.canopy);
+      const glowH = pick(fam.glow);
+      const accentH = pick(fam.accent);
+      const barkH = 15 + next() * 30;
+      const P = SPECIES[Math.floor(next() * SPECIES.length)];
+      const petalH = 335 + next() * 25;
+      const pulse = 600 + next() * 900;
+
+      // Семечко: холмик у земли
+      if (plays === 0) {
+        const img = document.createElement('canvas');
+        img.width = 40; img.height = 20;
+        const sg = img.getContext('2d');
+        sg.fillStyle = 'hsl(30 30% 25%)';
+        sg.beginPath(); sg.ellipse(20, 14, 10, 4, 0, 0, Math.PI * 2); sg.fill();
+        return { name, plays, hue: glowH, img, fg: img, crown: { x: 20, y: 10, r: 6 }, foot: 6, tw: 40, th: 20, lcx: 20, lbase: 14, x: 0, y: 0, particles: [], part: 'sparks', pulse };
+      }
+
+      // Геометрия: корни в точке (0, 0), ветки растут вверх (отрицательный y)
+      const want = Math.max(1, plays);
+      let baseLen = plays <= 1 ? 16 : (60 + 120 * growth) * (0.9 + next() * 0.2);
+      if (P.kind === 'palm') baseLen *= 0.45;
+      const W0 = (14 + 62 * growth) * P.trunk * (0.9 + next() * 0.2) * (P.kind === 'crystal' ? 0.55 : 1);
+      const queue = [];
+      if (P.twins) {
+        queue.push({ x: -W0 * 0.5, y: 0, a: -0.1 - next() * 0.1, len: baseLen * 0.9, w: W0 * 0.6, level: 0 });
+        queue.push({ x: W0 * 0.5, y: 0, a: 0.1 + next() * 0.1, len: baseLen * 0.9, w: W0 * 0.6, level: 0 });
+      } else {
+        queue.push({ x: 0, y: 0, a: (next() - 0.5) * P.lean, len: baseLen, w: W0, level: 0 });
+      }
+      queue.forEach((n) => { n.root = true; });
+
+      // Сколько веток делится из узла
+      const childCount = (level) => {
+        if (P.kind === 'palm') return level < 6 ? 1 : (level === 6 ? 8 : 0);
+        if (P.kind === 'conifer') return level < 14 ? 3 : 2;
+        return level < P.fan ? 3 : 2;
+      };
+      // Положение ветки среди братьев: от -1 до 1
+      const sideOf = (nk, s) => nk === 1 ? 0 : nk === 2 ? (s === 0 ? -1 : 1) : nk === 3 ? s - 1 : (s / (nk - 1)) * 2 - 1;
+
+      const order = [];
+      let qi = 0;
+      while (order.length < want && qi < queue.length) {
+        const n = queue[qi++];
+        n.x2 = n.x + Math.sin(n.a) * n.len;
+        n.y2 = n.y - Math.cos(n.a) * n.len + P.droop * n.len * 0.4;
+        n.cx = (n.x + n.x2) / 2 + (next() - 0.5) * n.len * 0.25;
+        n.cy = (n.y + n.y2) / 2 + (next() - 0.5) * n.len * 0.2;
+        order.push(n);
+        if (n.parent) n.parent.hasKids = true;
+        const nk = childCount(n.level);
+        const twistA = (n.level % 2 ? 1 : -1) * (P.twist * 0.5 + P.zig);
+        const palmChain = P.kind === 'palm' && n.level < 6;
+        for (let s = 0; s < nk; s++) {
+          const side = sideOf(nk, s);
+          const spreadNow = palmChain ? 0 : P.spread * (0.6 + next() * 0.7);
+          queue.push({
+            parent: n, x: n.x2, y: n.y2,
+            a: n.a + side * spreadNow + (next() - 0.5) * (palmChain ? 0.08 : 0.3) + twistA,
+            len: n.len * (palmChain ? 0.93 : P.shrink) * (0.85 + next() * 0.3),
+            w: Math.max(0.5, n.w * (palmChain ? 0.94 : 0.6 + next() * 0.12)),
+            level: n.level + 1,
+          });
+        }
+      }
+
+      // Концы веток (без продолжения) — из них вырастает листва
+      const tips = order.filter((n) => !n.hasKids);
+
+      // Центр и размер кроны по концам веток
+      let sx = 0, sy = 0;
+      for (const n of tips) { sx += n.x2; sy += n.y2; }
+      const cxC = sx / tips.length, cyC = sy / tips.length;
+      let sq = 0;
+      for (const n of tips) sq += (n.x2 - cxC) ** 2 + (n.y2 - cyC) ** 2;
+      const rC = Math.max(14, Math.sqrt(sq / tips.length) * 1.2 + 14 + growth * 30);
+
+      // Размер картинки считаем по самому дереву, чтобы крона не обрезалась
+      let minX = -20, maxX = 20, minY = -10, maxY = 10;
+      for (const n of order) {
+        minX = Math.min(minX, n.x, n.x2, n.cx); maxX = Math.max(maxX, n.x, n.x2, n.cx);
+        minY = Math.min(minY, n.y, n.y2, n.cy); maxY = Math.max(maxY, n.y, n.y2, n.cy);
+      }
+      const pad = 60 + rC * 2.2;
+      minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+      const W = Math.ceil(maxX - minX), H = Math.ceil(maxY - minY);
+
+      // Передний слой: ствол, ветви, листва. Свечение добавим отдельно.
+      const fg = document.createElement('canvas');
+      fg.width = W; fg.height = H;
+      const fx = fg.getContext('2d');
+      fx.translate(-minX, -minY);
+      fx.lineCap = 'round';
+
+      // Цвет ветви: у кристалла — светящийся, у остальных — кора
+      const branchColor = (lightness) => P.kind === 'crystal'
+        ? `hsl(${accentH} 55% ${lightness * 0.6 + 8}%)`
+        : `hsl(${barkH} 28% ${lightness}%)`;
+
+      // 1. Расширение у основания ствола
+      for (const n of order) {
+        if (!n.root || P.kind === 'crystal') continue;
+        fx.fillStyle = `hsl(${barkH} 25% 9%)`;
+        fx.beginPath(); fx.ellipse(n.x, 2, n.w * 1.25, n.w * 0.35, 0, 0, Math.PI * 2); fx.fill();
+      }
+
+      // 1a. Массивные корни: толстые сужающиеся отростки, часть из них с ответвлениями
+      for (const n of order) {
+        if (!n.root || n.w < 5 || P.kind === 'crystal') continue;
+        const count = 5 + Math.floor(next() * 4);
+        for (let c = 0; c < count; c++) {
+          const side = c % 2 ? 1 : -1;
+          const x0 = n.x + side * n.w * 0.25, y0 = n.y + 2;
+          const cxr = n.x + side * n.w * (0.7 + next() * 0.4), cyr = n.y - n.w * (0.15 + next() * 0.15);
+          const x1 = n.x + side * n.w * (1.3 + next() * 1.4);
+          const y1 = n.y + n.w * (0.2 + next() * 0.35);
+          const w0 = n.w * (0.3 + next() * 0.12);
+          fx.fillStyle = `hsl(${barkH} 28% ${10 + next() * 6}%)`;
+          taperCurve(fx, x0, y0, cxr, cyr, x1, y1, w0, w0 * 0.15, 10);
+          if (next() < 0.6) {
+            // Ответвление от середины корня
+            const bx = 0.25 * x0 + 0.5 * cxr + 0.25 * x1;
+            const by = 0.25 * y0 + 0.5 * cyr + 0.25 * y1;
+            const ex = x1 + side * n.w * (0.4 + next() * 0.5), ey = y1 + n.w * (0.25 + next() * 0.2);
+            taperCurve(fx, bx, by, (bx + ex) / 2, by - n.w * 0.05, ex, ey, w0 * 0.5, 0.5, 6);
+          }
+        }
+      }
+
+      // 2. Ветви: тёмное тело, светлая кромка слева (свет сверху-слева)
+      for (const n of order) {
+        const shade = n.w > 8 ? 9 : n.w > 3 ? 14 : 22;
+        fx.strokeStyle = branchColor(shade);
+        fx.lineWidth = n.w;
+        fx.beginPath();
+        fx.moveTo(n.x, n.y);
+        fx.quadraticCurveTo(n.cx, n.cy, n.x2, n.y2);
+        fx.stroke();
+        if (n.w > 2 && !n.root) {
+          fx.strokeStyle = P.kind === 'crystal' ? `hsla(${accentH}, 90%, 85%, 0.5)` : `hsla(${barkH}, 30%, 40%, 0.3)`;
+          fx.lineWidth = Math.max(1, n.w * 0.22);
+          fx.beginPath();
+          fx.moveTo(n.x - n.w * 0.22, n.y);
+          fx.quadraticCurveTo(n.cx - n.w * 0.22, n.cy, n.x2 - n.w * 0.22, n.y2);
+          fx.stroke();
+        }
+        // Светящиеся прожилки на толстом стволе — магия
+        if (n.root && n.w > 6) {
+          fx.strokeStyle = `hsla(${glowH}, 100%, 62%, 0.35)`;
+          fx.lineWidth = 1.2;
+          fx.beginPath();
+          fx.moveTo(n.x + n.w * 0.15, n.y);
+          fx.quadraticCurveTo(n.cx + n.w * 0.15, n.cy, n.x2 + n.w * 0.15, n.y2);
+          fx.stroke();
+        }
+      }
+
+      // 2a. Текстура коры: короткие штрихи и мягкие сучки (у кристалла кора не нужна)
+      for (const n of order) {
+        if (n.w < 6 || P.kind === 'crystal') continue;
+        const dashes = Math.min(80, Math.round(n.len / (n.w * 0.35)));
+        for (let j = 0; j < dashes; j++) {
+          const t = (j + next()) / dashes;
+          const ox = (next() - 0.5) * n.w * 0.8;
+          const px = (1 - t) * (1 - t) * n.x + 2 * (1 - t) * t * n.cx + t * t * n.x2 + ox;
+          const py = (1 - t) * (1 - t) * n.y + 2 * (1 - t) * t * n.cy + t * t * n.y2;
+          fx.strokeStyle = next() < 0.5 ? `hsla(${barkH}, 30%, 40%, 0.18)` : `hsla(${barkH}, 30%, 6%, 0.35)`;
+          fx.lineWidth = 0.7;
+          fx.beginPath();
+          fx.moveTo(px, py);
+          fx.lineTo(px + (next() - 0.5) * 1.5, py - n.w * 0.25);
+          fx.stroke();
+        }
+        if (next() < 0.5) {
+          const t = 0.3 + next() * 0.4;
+          const kx = n.x + (n.x2 - n.x) * t + n.w * 0.25, ky = n.y + (n.y2 - n.y) * t;
+          fx.fillStyle = `hsla(${barkH}, 25%, 12%, 0.6)`;
+          fx.beginPath(); fx.ellipse(kx, ky, n.w * 0.07, n.w * 0.12, 0, 0, Math.PI * 2); fx.fill();
+        }
+      }
+
+      // 2b. Воздушные корни баньяна: тонкие волнистые нити от веток до земли
+      if (P.kind === 'banyan') {
+        for (let i = 0; i < order.length; i++) {
+          const n = order[i];
+          if (n.level < 2 || i % 6 !== 0) continue;
+          const len = -n.y2;
+          const sway = (next() - 0.5) * 20;
+          fx.strokeStyle = `hsl(${barkH} 25% 14%)`;
+          fx.lineWidth = 1.2 + growth * 1.5;
+          fx.beginPath();
+          for (let s2 = 0; s2 <= 30; s2++) {
+            const t2 = s2 / 30;
+            const x = n.x2 + Math.sin(t2 * 6 + i) * 4 + sway * t2;
+            const y = n.y2 + len * t2;
+            if (s2 === 0) fx.moveTo(x, y); else fx.lineTo(x, y);
+          }
+          fx.stroke();
+        }
+      }
+
+      if (plays === 1) {
+        // Росточек: цветок на конце стебля
+        const fxp = tips[0].x2, fyp = tips[0].y2;
+        const fh = (glowH + 40) % 360;
+        for (let p = 0; p < 5; p++) {
+          const a = (p / 5) * Math.PI * 2;
+          fx.fillStyle = `hsl(${fh} 90% 75%)`;
+          fx.beginPath(); fx.ellipse(fxp + Math.cos(a) * 4, fyp + Math.sin(a) * 4, 4, 2.5, a, 0, Math.PI * 2); fx.fill();
+        }
+        fx.fillStyle = '#fff6d8';
+        fx.beginPath(); fx.arc(fxp, fyp, 2.5, 0, Math.PI * 2); fx.fill();
+      } else {
+        // 3. Листва на концах веток. Форма и цвет зависят от породы.
+        const perTip = Math.round(((P.kind === 'palm' ? 5 : 6) + growth * 16) * (P.leaf === 'petal' ? 0.5 : 1));
+        const rad = 12 + growth * 34 + P.spread * 10;
+        for (const n of tips) {
+          for (let i = 0; i < perTip; i++) {
+            const a = next() * Math.PI * 2;
+            const d = Math.sqrt(next()) * rad;
+            const x = n.x2 + Math.cos(a) * d * 1.25;
+            const y = n.y2 + Math.sin(a) * d * 0.8 - 6;
+            const lit = Math.max(0, Math.min(1, (cyC - y) / (rC * 1.2)));
+            const roll = next();
+            let col;
+            if (P.leaf === 'petal') col = `hsla(${petalH + (next() - 0.5) * 30}, 65%, ${45 + next() * 20 + lit * 12}%, 0.6)`;
+            else if (roll < 0.12 + P.tipGlow * 0.3) col = `hsla(${glowH}, 100%, ${55 + lit * 25}%, 0.95)`;
+            else if (roll < 0.22) col = `hsla(${accentH}, 80%, ${50 + lit * 15}%, 0.9)`;
+            else col = `hsla(${canopyH}, ${35 + next() * 25}%, ${12 + lit * 18 + next() * 6}%, 0.95)`;
+            const rx = (2.5 + growth * 4.5) * (0.7 + next() * 0.6);
+            fx.fillStyle = col;
+            fx.strokeStyle = col;
+            if (P.leaf === 'star') {
+              fx.beginPath();
+              for (let k2 = 0; k2 < 10; k2++) {
+                const ang = (k2 / 10) * Math.PI * 2 + next() * 0.3;
+                const rr = (k2 % 2 ? 0.45 : 1) * rx * 1.6;
+                const px = x + Math.cos(ang) * rr, py = y + Math.sin(ang) * rr;
+                if (k2 === 0) fx.moveTo(px, py); else fx.lineTo(px, py);
+              }
+              fx.closePath(); fx.fill();
+            } else if (P.leaf === 'petal') {
+              for (let k2 = 0; k2 < 5; k2++) {
+                const ang = (k2 / 5) * Math.PI * 2 + next() * 0.3;
+                fx.beginPath();
+                fx.ellipse(x + Math.cos(ang) * rx * 0.8, y + Math.sin(ang) * rx * 0.8, rx * 0.6, rx * 0.35, ang, 0, Math.PI * 2);
+                fx.fill();
+              }
+            } else if (P.leaf === 'needle') {
+              const ang = next() * Math.PI * 2, L = rx * 2.6;
+              fx.lineWidth = 1.2;
+              fx.beginPath(); fx.moveTo(x, y); fx.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); fx.stroke();
+            } else if (P.leaf === 'frond') {
+              const ang = (next() - 0.5) * Math.PI, L = rad * 1.2;
+              const ex = x + Math.cos(ang) * L, ey = y + Math.sin(ang) * L * 0.5 + L * 0.35;
+              taperCurve(fx, x, y, x + Math.cos(ang) * L * 0.5, y - L * 0.1, ex, ey, rx * 1.4, 0.4, 8);
+            } else if (P.leaf === 'diamond') {
+              fx.beginPath();
+              fx.moveTo(x, y - rx * 1.6); fx.lineTo(x + rx * 1.1, y); fx.lineTo(x, y + rx * 1.6); fx.lineTo(x - rx * 1.1, y);
+              fx.closePath(); fx.fill();
+            } else {
+              fx.beginPath();
+              fx.ellipse(x, y, rx, rx * (P.leaf === 'drop' ? 0.8 : 0.55), next() * Math.PI, 0, Math.PI * 2);
+              fx.fill();
+            }
+          }
+        }
+        // 4. Светящиеся огоньки на некоторых концах веток
+        for (const n of tips) {
+          if (next() >= P.tipGlow) continue;
+          const r = 2.5 + growth * 3;
+          fx.fillStyle = `hsla(${glowH}, 100%, 85%, 0.95)`;
+          fx.beginPath(); fx.arc(n.x2, n.y2 - 4, r, 0, Math.PI * 2); fx.fill();
+        }
+      }
+
+      // 4a. Волнистые лианы: одна на каждые 100 прослушиваний, свисают с веток
+      const vineCount = Math.floor(plays / 100);
+      const vr = rng(hash(name) ^ 0x2545f491);   // отдельный генератор: лианы не меняют остальное дерево
+      for (let i = 0; i < vineCount; i++) {
+        const n = order[Math.floor(vr() * order.length)];
+        const sx0 = n.x2 + (vr() - 0.5) * 6, sy0 = n.y2;
+        const len = Math.min(rC * (0.5 + vr() * 0.8), maxY - sy0 - 6);
+        if (len <= 4) continue;
+        const amp = 6 + vr() * 12, freq = 1.5 + vr() * 2.5, ph = vr() * Math.PI * 2;
+        const steps = 40;
+        fx.beginPath();
+        for (let s2 = 0; s2 <= steps; s2++) {
+          const t2 = s2 / steps;
+          const x = sx0 + Math.sin(t2 * freq * Math.PI * 2 + ph) * amp * t2;
+          const y = sy0 + t2 * len;
+          if (s2 === 0) fx.moveTo(x, y); else fx.lineTo(x, y);
+        }
+        fx.strokeStyle = `hsla(${canopyH}, 40%, 18%, 0.9)`;
+        fx.lineWidth = 3 + growth * 2;
+        fx.stroke();
+        fx.strokeStyle = `hsla(${glowH}, 100%, 70%, 0.5)`;
+        fx.lineWidth = 1.6;
+        fx.stroke();
+        for (let s2 = 4; s2 <= steps; s2 += 5) {
+          const t2 = s2 / steps;
+          const x = sx0 + Math.sin(t2 * freq * Math.PI * 2 + ph) * amp * t2;
+          const y = sy0 + t2 * len;
+          fx.fillStyle = `hsla(${glowH}, 100%, 60%, 0.85)`;
+          fx.beginPath(); fx.arc(x, y, 3, 0, Math.PI * 2); fx.fill();
+        }
+      }
+
+      // 5. Искры вокруг кроны: по одной на каждое прослушивание примерно
+      const sparks = 30 + Math.round(plays / 15);
+      for (let i = 0; i < sparks; i++) {
+        const a = next() * Math.PI * 2;
+        const d = Math.sqrt(next()) * rC * 1.5;
+        fx.fillStyle = `hsla(${glowH}, 100%, 85%, ${0.6 + next() * 0.4})`;
+        fx.fillRect(cxC + Math.cos(a) * d, cyC + Math.sin(a) * d * 0.8, 2, 2);
+      }
+
+      // 6. Свечение: размытая копия только дерева (без фона), складывается светом
+      const gc = document.createElement('canvas');
+      gc.width = W; gc.height = H;
+      const gx = gc.getContext('2d');
+      gx.filter = `blur(${Math.round(6 + growth * 8)}px)`;
+      gx.drawImage(fg, 0, 0);
+      gx.filter = 'none';
+
+      // 7. Сборка: ореол и тень, затем дерево, затем свечение поверх
+      const img = document.createElement('canvas');
+      img.width = W; img.height = H;
+      const tg = img.getContext('2d');
+      tg.save();
+      tg.translate(-minX, -minY);
+      const hr = Math.max(10, Math.min(rC * 2.6, cxC - minX - 4, maxX - cxC - 4, cyC - minY - 4, maxY - cyC - 4));
+      const halo = tg.createRadialGradient(cxC, cyC, 0, cxC, cyC, hr);
+      halo.addColorStop(0, `hsla(${glowH}, 100%, 65%, 0.45)`);
+      halo.addColorStop(0.45, `hsla(${canopyH}, 80%, 40%, 0.22)`);
+      halo.addColorStop(1, 'hsla(0, 0%, 0%, 0)');
+      tg.fillStyle = halo;
+      tg.fillRect(minX, minY, W, H);
+      tg.fillStyle = 'rgba(5, 10, 20, 0.35)';
+      tg.beginPath(); tg.ellipse(0, 4, W0 * 1.8 + 30, 10, 0, 0, Math.PI * 2); tg.fill();
+      tg.restore();
+      tg.drawImage(fg, 0, 0);
+      tg.globalCompositeOperation = 'lighter';
+      tg.globalAlpha = 0.3;
+      tg.drawImage(gc, 0, 0);
+      tg.globalAlpha = 1;
+      tg.globalCompositeOperation = 'source-over';
+
+      return {
+        name, plays, hue: glowH, img, fg,
+        crown: { x: cxC - minX, y: cyC - minY, r: rC },
+        foot: rC,
+        tw: W, th: H, lcx: -minX, lbase: -minY, x: 0, y: 0, particles: [],
+        part: P.part, pulse,
+      };
+    }
+
+    function spawn(t, p) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random());
+      p.x = t.crown.x + Math.cos(a) * d * t.crown.r * 1.3;
+      p.y = t.crown.y + Math.sin(a) * d * t.crown.r * 0.9;
+      p.v = t.part === 'snow' ? 0.05 + Math.random() * 0.08 : t.part === 'fireflies' ? 0.1 + Math.random() * 0.2 : 0.15 + Math.random() * 0.3;
+      p.ph = Math.random() * 6.28;
+      p.s = 1 + Math.random() * 1.5;
+      p.h = t.hue + (Math.random() - 0.5) * 40;
+      p.max = 150 + Math.random() * 200;
+      p.life = p.max;
+    }
+
+    // Одна частица на каждые 10 прослушиваний
+    function setParticleCount(t, plays) {
+      const n = Math.floor(plays / PARTICLE_EVERY);
+      while (t.particles.length < n) {
+        const p = {};
+        spawn(t, p);
+        t.particles.push(p);
+      }
+      t.particles.length = n;
+    }
+
+    // Радиус места, которое занимает дерево в лесу (в координатах мира)
+    function radiusOf(t) { return Math.max(t.foot * 1.7, t.tw * 0.3) * 0.9 + 10; }
+
+    // Перекрывает ли дерево другое
+    function overlapsAny(t) {
+      for (const o of trees.values()) {
+        if (o.name === t.name) continue;
+        if (Math.hypot(o.x - t.x, o.y - t.y) < radiusOf(o) + radiusOf(t)) return true;
+      }
+      return false;
+    }
+
+    // Ищет свободное место: сначала ближе к центру, потом дальше
+    function placeTree(t) {
+      const rnd = rng(hash(t.name + '|pos'));
+      for (let attempt = 0; attempt < 600; attempt++) {
+        const ring = 60 + attempt * 20;
+        const a = rnd() * Math.PI * 2;
+        const rad = ring * (0.3 + rnd());
+        t.x = WORLD_W / 2 + Math.cos(a) * rad * 1.5;
+        t.y = WORLD_H / 2 + Math.sin(a) * rad * 0.9;
+        if (!overlapsAny(t)) return;
+      }
+    }
+
+    // Расставляет все деревья: большие ближе к центру, место у каждого случайное,
+    // но с тяготением к центру. Случайность задаётся названием, поэтому лес не прыгает при перезагрузке.
+    function layoutForest() {
+      const list = [...trees.values()].sort((a, b) => radiusOf(b) - radiusOf(a));
+      if (!list.length) return;
+      const cx = WORLD_W / 2, cy = WORLD_H / 2;
+      // Примерный радиус рощи: плотно упакованные деревья занимают круг такого размера
+      const R0 = Math.sqrt(list.reduce((sum, t) => sum + radiusOf(t) ** 2, 0)) * 1.2;
+      const placed = [];
+      for (const t of list) {
+        if (placed.length === 0) {
+          t.x = cx; t.y = cy;
+        } else {
+          const rnd = rng(hash(t.name + '|layout'));
+          for (let attempt = 0; attempt < 3000; attempt++) {
+            const R = R0 * (1 + attempt / 300);      // если места мало, круг расширяется
+            const dist = R * Math.sqrt(rnd());        // равномерно по площади: роща заполняется ровно
+            const angle = rnd() * Math.PI * 2;
+            const x = cx + Math.cos(angle) * dist * 1.1;
+            const y = cy + Math.sin(angle) * dist * 0.8;
+            const clash = placed.some((o) => Math.hypot(o.x - x, o.y - y) < (radiusOf(o) + radiusOf(t)) * 0.85);
+            if (!clash) { t.x = x; t.y = y; break; }
+          }
+        }
+        placed.push(t);
+        savedPos[t.name] = [t.x, t.y];
+      }
+      savePositions();
+    }
+
+    // Создаёт или перестраивает дерево, если число прослушиваний изменилось
+    function ensureTree(name) {
+      const plays = counts[name] || 0;
+      const old = trees.get(name);
+      if (old && old.plays === plays) return old;
+      const t = buildTree(name, plays);
+      if (old) {
+        t.x = old.x; t.y = old.y; t.particles = old.particles;
+      } else if (savedPos[name]) {
+        t.x = savedPos[name][0]; t.y = savedPos[name][1];
+      }
+      if (!old && !savedPos[name]) placeTree(t);
+      else if (overlapsAny(t)) placeTree(t);
+      setParticleCount(t, plays);
+      trees.set(name, t);
+      return t;
+    }
+
+    function savePositions() {
+      try { localStorage.setItem('duoPos', JSON.stringify(savedPos)); } catch (e) { /* без сохранения мест */ }
+    }
+
+    // Фоновая трава и кусты: случайно разбросаны
+    const decor = (() => {
+      const r = rng(7);
+      const out = [];
+      for (let i = 0; i < 600; i++) {
+        out.push({ x: r() * WORLD_W, y: r() * WORLD_H, s: 1 + Math.floor(r() * 3), kind: r() < 0.7 ? 0 : 1, c: r() });
+      }
+      return out;
+    })();
+
+    function toSX(wx) { return (wx - cam.x) * cam.z + FW / 2; }
+    function toSY(wy) { return (wy - cam.y) * cam.z + FH / 2; }
+    // Размер дерева зависит только от зума, а не от места на карте
+    function treeScale(tr) { return cam.z * 0.9; }
+
+    function drawDecor() {
+      for (const d of decor) {
+        const sx = toSX(d.x), sy = toSY(d.y);
+        if (sx < -20 || sx > FW + 20 || sy < -20 || sy > FH + 20) continue;
+        const px = Math.max(1, Math.round(d.s * cam.z));
+        g.fillStyle = d.kind === 0
+          ? `hsl(${120 + d.c * 30} 35% ${14 + d.c * 8}%)`
+          : `hsl(${40 + d.c * 20} 50% ${30 + d.c * 15}%)`;
+        g.fillRect(sx, sy, px, px * 2);
+        g.fillRect(sx - px, sy + px, px, px);
+        g.fillRect(sx + px, sy + px, px, px);
+      }
+    }
+
+    function frame(t) {
+      g.imageSmoothingEnabled = true;
+      g.clearRect(0, 0, FW, FH);
+      drawDecor();
+      if (trees.size === 0) {
+        g.fillStyle = '#e8f2ea';
+        g.textAlign = 'center';
+        g.font = '16px sans-serif';
+        g.fillText('Лес пока пуст: послушайте песню', FW / 2, FH / 2);
+      }
+      // Дальние деревья рисуем первыми, ближние (ниже на экране) — поверх
+      const sorted = [...trees.values()].sort((a, b) => a.y - b.y);
+      for (const tr of sorted) {
+        const k = treeScale(tr);
+        const sx = toSX(tr.x), sy = toSY(tr.y);
+        g.globalAlpha = 0.9 + 0.1 * Math.sin(t / tr.pulse + tr.plays);
+        g.drawImage(tr.img, sx - tr.lcx * k, sy - tr.lbase * k, tr.tw * k, tr.th * k);
+        const ps = Math.max(1, k);
+        for (const p of tr.particles) {
+          p.y -= p.v;
+          p.x += Math.sin(t / 900 + p.ph) * (tr.part === 'fireflies' ? 0.8 : 0.3);
+          p.life -= 1;
+          if (p.life <= 0 || p.y < tr.crown.y - tr.crown.r * 2.2) spawn(tr, p);
+          const fade = Math.min(1, p.life / 60, (p.max - p.life) / 60);
+          g.globalAlpha = fade * (0.35 + 0.65 * Math.abs(Math.sin(t / 600 + p.ph)));
+          const col = tr.part === 'snow' ? 'hsl(200 60% 95%)'
+            : tr.part === 'petals' ? `hsl(${330 + (p.h % 20)} 80% 85%)`
+            : tr.part === 'pollen' ? 'hsl(50 95% 70%)'
+            : tr.part === 'fireflies' ? 'hsl(70 100% 70%)'
+            : `hsl(${p.h} 90% 78%)`;
+          const size = tr.part === 'fireflies' ? p.s * ps * 1.6 : p.s * ps;
+          g.fillStyle = col;
+          g.fillRect(sx + (p.x - tr.lcx) * k, sy + (p.y - tr.lbase) * k, size, size);
+        }
+        g.globalAlpha = 1;
+        if (selected.has(tr.name)) {
+          g.strokeStyle = 'rgba(255, 230, 120, 0.9)';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.ellipse(sx + (tr.crown.x - tr.lcx) * k, sy + (tr.crown.y - tr.lbase) * k, tr.crown.r * k * 1.2, tr.crown.r * k * 0.8, 0, 0, Math.PI * 2);
+          g.stroke();
+        }
+        if (tr.name === shownName) {
+          g.fillStyle = '#ffe2b8';
+          g.font = '12px sans-serif';
+          g.textAlign = 'center';
+          g.fillText(tr.name.slice(0, 28) + ' · ' + tr.plays, sx, sy + 18);
+        }
+      }
+      requestAnimationFrame(frame);
+    }
+
+    function updateTree(name) {
+      shownName = name;
+      ensureTree(name);
+      info.textContent = name + ' — прослушиваний: ' + (counts[name] || 0) + '. Деревьев в лесу: ' + trees.size;
+    }
+
+    async function loadCounts() {
+      const key = localStorage.getItem('duoKey');
+      if (!key) return;
+      try {
+        const r = await fetch(STATS_URL + '/counts', { headers: { 'x-api-key': key } });
+        if (r.ok) counts = await r.json();
+        log('Счётчики загружены: ' + Object.keys(counts).length + ' песен, ответ ' + r.status);
+      } catch (e) {
+        log('Счётчики не загрузились: ' + e.message);
+      }
+      // Сначала самые большие деревья, чтобы они заняли центр
+      const names = Object.keys(counts).sort((a, b) => (counts[b] || 0) - (counts[a] || 0));
+      for (const name of names) ensureTree(name);
+      layoutForest();
+      if (shownName) updateTree(shownName);
+    }
+
+    function getKey() {
+      let key = localStorage.getItem('duoKey');
+      if (!key) {
+        key = prompt('Введите ключ статистики (один раз, запомнится в браузере):');
+        if (key) localStorage.setItem('duoKey', key);
+        log(key ? 'Ключ сохранён' : 'Ключ не введён');
+      }
+      return key;
+    }
+
+    // Сохраняет названия песен на сервере и сразу добавляет их в лес
+    async function registerTracks(names) {
+      for (const n of names) {
+        if (!(n in counts)) counts[n] = 0;
+        ensureTree(n);
+      }
+      layoutForest();
+      const key = getKey();
+      if (!key) return;
+      try {
+        const r = await fetch(STATS_URL + '/tracks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+          body: JSON.stringify({ names: names }),
+        });
+        log('Песни сохранены на сервере: ' + r.status);
+      } catch (e) {
+        log('Песни не сохранились: ' + e.message);
+      }
+    }
+
+    // Отправляет запись о прослушивании на сервер
+    function report(name, startedAt, seconds, finished) {
+      const key = getKey();
+      if (!key) return;
+      log('Отправляю: ' + name + ', ' + Math.round(seconds) + ' сек');
+      fetch(STATS_URL + '/plays', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+        body: JSON.stringify({
+          track: name,
+          artist: 'Неизвестно',
+          started_at: startedAt.toISOString(),
+          seconds_played: seconds,
+          finished: finished,
+        }),
+      })
+        .then((r) => {
+          log('Сервер ответил: ' + r.status);
+          if (r.ok && (finished || seconds >= 30)) {
+            counts[name] = (counts[name] || 0) + 1;
+            if (name === shownName) updateTree(name);
+            else ensureTree(name);
+            layoutForest();
+          }
+        })
+        .catch((e) => log('Ошибка отправки: ' + e.message));
+    }
+
+    function finishCurrent(finished) {
+      if (currentName) {
+        report(currentName, playStart, player.currentTime, finished);
+      }
+      currentName = null;
+    }
+
+    function play(index) {
+      if (index < 0 || index >= files.length) return;
+      finishCurrent(false);
+      current = index;
+      player.src = URL.createObjectURL(files[index]);
+      track.textContent = files[index].name;
+      currentName = files[index].name;
+      playStart = new Date();
+      player.play().catch(() => {});
+      updateTree(currentName);
+      render();
+    }
+
+    function render() {
+      list.innerHTML = '';
+      files.forEach((file, i) => {
+        const li = document.createElement('li');
+        li.textContent = file.name;
+        if (i === current) li.classList.add('active');
+        li.addEventListener('click', () => play(i));
+        list.appendChild(li);
+      });
+    }
+
+    picker.addEventListener('change', () => {
+      files = Array.from(picker.files);
+      registerTracks(files.map((f) => f.name));
+      if (files.length) play(0);
+    });
+
+    player.addEventListener('ended', () => {
+      finishCurrent(true);
+      play(current + 1);
+    });
+
+    document.getElementById('resetKey').addEventListener('click', () => {
+      localStorage.removeItem('duoKey');
+      log('Ключ сброшен, введите новый при следующей записи');
+    });
+
+    // Сохраняет новое число прослушиваний на сервере и перестраивает дерево
+    async function saveManual(name, plays) {
+      const key = getKey();
+      if (!name || !key || !Number.isFinite(plays) || plays < 0) {
+        log('Проверьте название, число и ключ');
+        return;
+      }
+      try {
+        const r = await fetch(STATS_URL + '/manual', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+          body: JSON.stringify({ track: name, plays: Math.round(plays) }),
+        });
+        log('Правка числа: ' + r.status);
+        if (r.ok) {
+          counts[name] = Math.round(plays);
+          ensureTree(name);
+          layoutForest();
+          if (name === shownName) updateTree(name);
+        }
+      } catch (e) {
+        log('Ошибка правки: ' + e.message);
+      }
+    }
+
+    document.getElementById('savePlays').addEventListener('click', () => {
+      const name = document.getElementById('editName').value.trim();
+      const plays = Number(document.getElementById('editPlays').value);
+      saveManual(name, plays);
+    });
+
+    // Масштаб
+    function zoomBy(f) {
+      cam.z = Math.min(4, Math.max(0.1, cam.z * f));
+    }
+    document.getElementById('zin').addEventListener('click', () => zoomBy(1.25));
+    document.getElementById('zout').addEventListener('click', () => zoomBy(0.8));
+    document.getElementById('zreset').addEventListener('click', () => {
+      cam.x = WORLD_W / 2; cam.y = WORLD_H / 2; cam.z = 0.6;
+    });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      zoomBy(e.deltaY < 0 ? 1.1 : 0.9);
+    }, { passive: false });
+
+    document.getElementById('moveMode').addEventListener('click', (e) => {
+      moveMode = !moveMode;
+      e.target.textContent = 'Переставлять деревья: ' + (moveMode ? 'вкл' : 'выкл');
+      canvas.style.cursor = moveMode ? 'move' : 'grab';
+    });
+
+    function toCanvas(e) {
+      const rect = canvas.getBoundingClientRect();
+      return { x: (e.clientX - rect.left) * (FW / rect.width), y: (e.clientY - rect.top) * (FH / rect.height) };
+    }
+
+    // Какое дерево под пальцем или мышкой (ближние — первыми)
+    function treeAt(p) {
+      const list2 = [...trees.values()].sort((a, b) => b.y - a.y);
+      for (const tr of list2) {
+        const k = treeScale(tr);
+        const left = toSX(tr.x) - tr.lcx * k, top = toSY(tr.y) - tr.lbase * k;
+        if (p.x < left || p.x > left + tr.tw * k || p.y < top || p.y > top + tr.th * k) continue;
+        // Смотрим, есть ли рядом с пальцем настоящие ветки или листья (допуск — несколько пикселей экрана)
+        const px = Math.floor((p.x - left) / k), py = Math.floor((p.y - top) / k);
+        const tol = Math.max(3, Math.ceil(4 / k));
+        const data = tr.fg.getContext('2d').getImageData(px - tol, py - tol, tol * 2 + 1, tol * 2 + 1).data;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] > 60) return tr;
+        }
+      }
+      return null;
+    }
+
+    let drag = null;
+    canvas.addEventListener('pointerdown', (e) => {
+      const p = toCanvas(e);
+      const hit = treeAt(p);
+      const moveThis = hit && moveMode;
+      drag = {
+        tree: hit,
+        moveThis: !!moveThis,
+        sx: p.x, sy: p.y,
+        ox: moveThis ? hit.x : cam.x,
+        oy: moveThis ? hit.y : cam.y,
+        moved: false,
+        holding: false,
+      };
+      // Зажатие на дереве (не в режиме перестановки): через 0.35 сек начинаем добавлять прослушивания
+      if (hit && !moveThis && !selectMode) {
+        drag.holdTimer = setTimeout(() => {
+          drag.holding = true;
+          drag.holdIv = setInterval(() => {
+            const name = hit.name;
+            counts[name] = (counts[name] || 0) + Math.max(1, Math.round(growSpeed / 10));   // growSpeed в секунду, тик 100 мс
+            ensureTree(name);
+            updateTree(name);
+          }, 100);
+        }, 350);
+      }
+      canvas.setPointerCapture(e.pointerId);
+    });
+    function stopHold(d) {
+      clearTimeout(d.holdTimer);
+      clearInterval(d.holdIv);
+    }
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag) {
+        // Наведение: подсказка и курсор над деревом
+        const hit = treeAt(toCanvas(e));
+        canvas.style.cursor = hit && !moveMode ? 'pointer' : (moveMode ? 'move' : 'grab');
+        if (hit) info.textContent = hit.name + ' — прослушиваний: ' + (counts[hit.name] || 0) + '. Зажмите, чтобы добавить';
+        return;
+      }
+      const p = toCanvas(e);
+      const dx = (p.x - drag.sx) / cam.z, dy = (p.y - drag.sy) / cam.z;
+      if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 5 && !drag.moved) {
+        drag.moved = true;
+        stopHold(drag);
+      }
+      if (!drag.moved) return;
+      if (drag.moveThis) {
+        drag.tree.x = drag.ox + dx;
+        drag.tree.y = drag.oy + dy;
+      } else {
+        cam.x = drag.ox - dx;
+        cam.y = drag.oy - dy;
+      }
+    });
+    canvas.addEventListener('pointerup', () => {
+      if (!drag) return;
+      stopHold(drag);
+      if (selectMode && drag.tree && !drag.moved) {
+        const nm = drag.tree.name;
+        if (selected.has(nm)) selected.delete(nm); else selected.add(nm);
+        drag = null;
+        return;
+      }
+      if (drag.holding && drag.tree) {
+        // Отпустили после зажатия: сохраняем итоговое число на сервере
+        saveManual(drag.tree.name, counts[drag.tree.name]);
+      } else if (!drag.moved && drag.tree) {
+        // Нажатие на дерево: спрашиваем новое число прослушиваний
+        const name = drag.tree.name;
+        const v = prompt('Сколько прослушиваний у «' + name + '»?', String(counts[name] || 0));
+        if (v !== null) saveManual(name, Number(v));
+      } else if (drag.moved && drag.moveThis && drag.tree) {
+        if (overlapsAny(drag.tree)) {
+          // Место занято: возвращаем дерево на прежнее место
+          drag.tree.x = drag.ox; drag.tree.y = drag.oy;
+          log('Здесь уже стоит другое дерево');
+        } else {
+          savedPos[drag.tree.name] = [drag.tree.x, drag.tree.y];
+          savePositions();
+        }
+      }
+      drag = null;
+    });
+
+    // Полноэкранный режим: лес занимает весь экран
+    function setSize(w, h) {
+      FW = w; FH = h;
+      canvas.width = w;
+      canvas.height = h;
+    }
+    document.getElementById('fullscreen').addEventListener('click', () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else {
+        canvas.requestFullscreen().catch((e) => log('Полный экран недоступен: ' + e.message));
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      if (document.fullscreenElement === canvas) setSize(window.innerWidth, window.innerHeight);
+      else setSize(720, 480);
+    });
+    window.addEventListener('resize', () => {
+      if (document.fullscreenElement === canvas) setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const speedSel = document.getElementById('speed');
+    speedSel.value = String(growSpeed);
+    speedSel.addEventListener('change', () => {
+      growSpeed = Number(speedSel.value);
+      try { localStorage.setItem('duoSpeed', String(growSpeed)); } catch (e) { /* без сохранения */ }
+    });
+    document.getElementById('selectMode').addEventListener('click', (e) => {
+      selectMode = !selectMode;
+      e.target.textContent = 'Выделять деревья: ' + (selectMode ? 'вкл' : 'выкл');
+    });
+    document.getElementById('clearSel').addEventListener('click', () => {
+      selected.clear();
+      log('Выделение снято');
+    });
+    // Случайное число прослушиваний для всех выделенных деревьев
+    function randomizeSelected(min, max) {
+      if (!selected.size) { log('Сначала выделите деревья (включите режим выделения и кликните)'); return; }
+      for (const name of selected) {
+        const v = min + Math.floor(Math.random() * (max - min + 1));
+        saveManual(name, v);
+      }
+      log('Выделенным деревьям выставлено случайное число от ' + min + ' до ' + max);
+    }
+    document.getElementById('randLow').addEventListener('click', () => randomizeSelected(50, 500));
+    document.getElementById('randHigh').addEventListener('click', () => randomizeSelected(500, 2000));
+    document.getElementById('layout').addEventListener('click', () => {
+      layoutForest();
+      log('Лес расставлен по размеру');
+    });
+
+    info.textContent = 'Выберите песню, чтобы увидеть её дерево';
+    loadCounts();
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
