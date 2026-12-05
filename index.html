@@ -12,6 +12,8 @@
     #list { list-style: none; padding: 0; margin: 0; }
     #list li { padding: 10px; border-bottom: 1px solid #3a2e25; cursor: pointer; }
     #list li.active { color: #ffb86b; font-weight: bold; }
+    #forest { display: block; width: 100%; max-width: 480px; height: auto; margin: 12px auto; border-radius: 12px; background: linear-gradient(#1d3a31, #16261f); }
+    #info { text-align: center; font-size: 0.9em; opacity: 0.8; }
   </style>
 </head>
 <body>
@@ -21,37 +23,184 @@
   <ul id="list"></ul>
   <p id="track">Ничего не выбрано</p>
   <audio id="player" controls></audio>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 4</p>
+  <canvas id="forest" width="480" height="420"></canvas>
+  <p id="info"></p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 6</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
-  <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:60px"></pre>
+  <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
   <script>
-    // Адрес сервера статистики и ключ для записи
     const STATS_URL = 'https://duosound.onrender.com';
+    const CW = 480, CH = 420;   // размер картинки с деревом
+    const CX = 240, BASE = 390; // центр и основание ствола
 
     const picker = document.getElementById('picker');
     const player = document.getElementById('player');
     const track = document.getElementById('track');
     const list = document.getElementById('list');
+    const logBox = document.getElementById('log');
+    const canvas = document.getElementById('forest');
+    const g = canvas.getContext('2d');
+    const info = document.getElementById('info');
+    const treeCanvas = document.createElement('canvas');
+    treeCanvas.width = CW;
+    treeCanvas.height = CH;
+    const tg = treeCanvas.getContext('2d');
+
     let files = [];
     let current = -1;
-
-    // Данные текущего прослушивания для статистики
     let currentName = null;
     let playStart = null;
-    const logBox = document.getElementById('log');
+    let shownName = 'DuoSound';  // чьё дерево сейчас показано
+    let counts = {};             // сколько раз сыграна каждая песня, с сервера
+    let particles = [];
+    let particleHue = 120;
+    let crown = { x: CX, y: 200, r: 60 };
 
-    // Пишет события на экран, чтобы было видно, что происходит
     function log(text) {
       const time = new Date().toLocaleTimeString('ru-RU');
       logBox.textContent = time + ' ' + text + '\n' + logBox.textContent;
     }
 
-    // Кнопка: забыть сохранённый ключ, при следующей записи спросим новый
-    document.getElementById('resetKey').addEventListener('click', () => {
-      localStorage.removeItem('duoKey');
-      log('Ключ сброшен, введите новый при следующей записи');
-    });
+    // Название → число: одно и то же название всегда даёт одно и то же число
+    function hash(str) {
+      let h = 2166136261;
+      for (const ch of str) {
+        h ^= ch.codePointAt(0);
+        h = Math.imul(h, 16777619);
+      }
+      return h >>> 0;
+    }
+
+    // Генератор «случайных» чисел: одно и то же число → одна и та же последовательность
+    function rng(a) {
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    // Рисует дерево песни: форма и цвет из названия, рост и детали из числа прослушиваний
+    function renderTree(name, plays) {
+      const r = rng(hash(name));
+      const rnd = Array.from({ length: 512 }, () => r());
+      let k = 0;
+      const next = () => rnd[k++ % rnd.length];
+
+      const hue = Math.floor(next() * 360);
+      const leafHue = (hue + 40 + next() * 80) % 360;
+      const barkHue = 18 + next() * 16;
+      const spread = 0.3 + next() * 0.35;
+      const shrink = 0.68 + next() * 0.1;
+      const lean = (next() - 0.5) * 0.3;
+
+      const growth = Math.min(1, Math.log10(plays + 1) / 2.7); // 0 — саженец, 1 — большое дерево
+      const depth = 3 + Math.round(growth * 6);                 // уровней веток: от 3 до 9
+      const trunk = 28 + growth * 42;
+      const baseW = 4 + growth * 6;
+
+      tg.clearRect(0, 0, CW, CH);
+      tg.fillStyle = '#2a4a3c';
+      tg.beginPath();
+      tg.ellipse(CX, BASE + 4, 60, 8, 0, 0, Math.PI * 2);
+      tg.fill();
+
+      const leaves = [];
+      function branch(x, y, angle, len, width, level) {
+        const x2 = x + Math.sin(angle) * len;
+        const y2 = y - Math.cos(angle) * len;
+        tg.strokeStyle = `hsl(${barkHue} 35% ${20 + level * 3}%)`;
+        tg.lineWidth = Math.max(1, width);
+        tg.lineCap = 'round';
+        tg.beginPath();
+        tg.moveTo(x, y);
+        tg.lineTo(x2, y2);
+        tg.stroke();
+        if (level >= depth) {
+          leaves.push([x2, y2, 7 + growth * 6]);
+          return;
+        }
+        if (growth > 0.3 && level >= 2) leaves.push([x2, y2, 4 + growth * 3]);
+        for (const side of [-1, 1]) {
+          const a = angle + side * spread * (0.8 + next() * 0.4);
+          branch(x2, y2, a, len * shrink * (0.9 + next() * 0.2), width * 0.72, level + 1);
+        }
+      }
+      branch(CX, BASE, lean, trunk, baseW, 0);
+
+      for (const [x, y, rad] of leaves) {
+        tg.fillStyle = `hsl(${leafHue} 55% ${38 + next() * 16}%)`;
+        tg.beginPath();
+        tg.arc(x, y, rad, 0, Math.PI * 2);
+        tg.fill();
+      }
+
+      // Область кроны — там будут летать частицы
+      const ys = leaves.map((l) => l[1]);
+      const top = Math.min(...ys), bottom = Math.max(...ys);
+      crown = { x: CX, y: (top + bottom) / 2, r: (bottom - top) / 2 + 20 };
+
+      particleHue = leafHue;
+      setParticleCount(Math.min(200, plays));
+    }
+
+    function spawn(p) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random());
+      p.x = crown.x + Math.cos(a) * d * crown.r * 1.3;
+      p.y = crown.y + Math.sin(a) * d * crown.r * 0.9;
+      p.v = 0.2 + Math.random() * 0.4;
+      p.ph = Math.random() * 6.28;
+      p.s = 1 + Math.random() * 2;
+      p.h = particleHue + (Math.random() - 0.5) * 40;
+    }
+
+    // Частиц столько же, сколько прослушиваний (но не больше 200)
+    function setParticleCount(n) {
+      while (particles.length < n) {
+        const p = {};
+        spawn(p);
+        particles.push(p);
+      }
+      particles.length = n;
+    }
+
+    function frame(t) {
+      g.clearRect(0, 0, CW, CH);
+      g.drawImage(treeCanvas, 0, 0);
+      for (const p of particles) {
+        p.y -= p.v;
+        p.x += Math.sin(t / 900 + p.ph) * 0.3;
+        if (p.y < crown.y - crown.r * 1.4) spawn(p);
+        g.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t / 600 + p.ph));
+        g.fillStyle = `hsl(${p.h} 90% 78%)`;
+        g.fillRect(p.x, p.y, p.s, p.s);
+      }
+      g.globalAlpha = 1;
+      requestAnimationFrame(frame);
+    }
+
+    function updateTree(name) {
+      shownName = name;
+      const plays = counts[name] || 0;
+      renderTree(name, plays);
+      info.textContent = name + ' — прослушиваний: ' + plays;
+    }
+
+    async function loadCounts() {
+      const key = localStorage.getItem('duoKey');
+      if (!key) return;
+      try {
+        const r = await fetch(STATS_URL + '/counts', { headers: { 'x-api-key': key } });
+        if (r.ok) counts = await r.json();
+        log('Счётчики загружены: ' + Object.keys(counts).length + ' песен, ответ ' + r.status);
+      } catch (e) {
+        log('Счётчики не загрузились: ' + e.message);
+      }
+      updateTree(shownName);
+    }
 
     function getKey() {
       let key = localStorage.getItem('duoKey');
@@ -79,11 +228,16 @@
           finished: finished,
         }),
       })
-        .then((r) => log('Сервер ответил: ' + r.status))
+        .then((r) => {
+          log('Сервер ответил: ' + r.status);
+          if (r.ok && (finished || seconds >= 30)) {
+            counts[name] = (counts[name] || 0) + 1;
+            if (name === shownName) updateTree(name);
+          }
+        })
         .catch((e) => log('Ошибка отправки: ' + e.message));
     }
 
-    // Записывает текущий трек, если он играл
     function finishCurrent(finished) {
       if (currentName) {
         report(currentName, playStart, player.currentTime, finished);
@@ -100,6 +254,7 @@
       currentName = files[index].name;
       playStart = new Date();
       player.play().catch(() => {});
+      updateTree(currentName);
       render();
     }
 
@@ -119,11 +274,19 @@
       if (files.length) play(0);
     });
 
-    // Когда трек закончился, записываем его как доигранный и переходим к следующему
     player.addEventListener('ended', () => {
       finishCurrent(true);
       play(current + 1);
     });
+
+    document.getElementById('resetKey').addEventListener('click', () => {
+      localStorage.removeItem('duoKey');
+      log('Ключ сброшен, введите новый при следующей записи');
+    });
+
+    updateTree(shownName);
+    loadCounts();
+    requestAnimationFrame(frame);
   </script>
 </body>
 </html>

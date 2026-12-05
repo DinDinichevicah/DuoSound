@@ -46,11 +46,34 @@ app.post('/plays', async (req, res) => {
   if (!track || !artist || !started_at || typeof seconds_played !== 'number') {
     return res.status(400).json({ error: 'bad input' });
   }
-  await pool.query(
-    'INSERT INTO plays (track, artist, started_at, seconds_played, finished) VALUES ($1, $2, $3, $4, $5)',
-    [track, artist, started_at, Math.round(seconds_played), Boolean(finished)]
-  );
-  res.json({ ok: true });
+  try {
+    await pool.query(
+      'INSERT INTO plays (track, artist, started_at, seconds_played, finished) VALUES ($1, $2, $3, $4, $5)',
+      [track, artist, started_at, Math.round(seconds_played), Boolean(finished)]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: 'db' });
+  }
+});
+
+// Сколько раз сыграна каждая песня (считаем только нормальные прослушивания: 30 сек или дослушано)
+app.get('/counts', async (req, res) => {
+  if (req.get('x-api-key') !== process.env.API_KEY) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  try {
+    const result = await pool.query(
+      'SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track'
+    );
+    const out = {};
+    for (const row of result.rows) out[row.track] = row.plays;
+    res.json(out);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: 'db' });
+  }
 });
 
 const PORT = process.env.PORT || 10000;
