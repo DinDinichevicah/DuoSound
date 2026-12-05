@@ -43,7 +43,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 28</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 29</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -180,7 +180,7 @@
       const want = Math.max(1, plays);
       let baseLen = plays <= 1 ? 16 : (60 + 120 * growth) * (0.9 + next() * 0.2);
       if (P.kind === 'palm') baseLen *= 0.45;
-      const W0 = (14 + 62 * growth) * P.trunk * (0.9 + next() * 0.2);
+      const W0 = (14 + 62 * growth) * P.trunk * (0.9 + next() * 0.2) * (P.kind === 'crystal' ? 0.55 : 1);
       const queue = [];
       if (P.twins) {
         queue.push({ x: -W0 * 0.5, y: 0, a: -0.1 - next() * 0.1, len: baseLen * 0.9, w: W0 * 0.6, level: 0 });
@@ -541,7 +541,7 @@
     }
 
     // Радиус места, которое занимает дерево в лесу (в координатах мира)
-    function radiusOf(t) { return t.foot * 0.9 + 10; }
+    function radiusOf(t) { return Math.max(t.foot * 1.7, t.tw * 0.3) * 0.9 + 10; }
 
     // Перекрывает ли дерево другое
     function overlapsAny(t) {
