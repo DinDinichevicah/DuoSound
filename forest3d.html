@@ -50,33 +50,44 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 // ================= ПРАВИЛА ГЕНЕРАЦИИ =================
-const MAX_BRANCHES = 1000;      // веток не больше 1000 (ветка = 3 вытянутых полигона)
+const MAX_BRANCHES = 1000;      // веток не больше 1000; одна ветка = одно прослушивание (призма из 3 вытянутых граней)
 const MAX_PARTICLES = 1000;     // частиц не больше 1000 (одна на прослушивание)
 const MAX_FIREFLIES = 500;      // светлячков не больше 500
+const MAX_LIANAS = 100;         // лиан не больше 100 (одна на 10 прослушиваний, как и веток не больше 1000)
 const LIANA_EVERY = 10;         // одна лиана на 10 прослушиваний
 const FIREFLY_EVERY = 10;       // после 1000 прослушиваний: один светлячок на 10 прослушиваний
 const SMALL_FROM = 30;          // деревья до 30 прослушиваний могут стоять под большими
+const SATURATION = 30;          // чем меньше, тем быстрее дерево толстеет: на 50 прослушиваниях уже ~80% размера и толщины
+const MAX_CLUMPS = 90;          // облачков листвы на дерево (дополнительная геометрия ради красоты)
+
+// рост от 0 до 1: быстро в начале и почти не меняется после ~100 прослушиваний
+const growth = (plays) => 1 - Math.exp(-plays / SATURATION);
+// радиус кроны (нужен и для расстановки, и для кольца выделения)
+function radiusOf(plays) { return 1.4 + 3.0 * growth(plays); }
 
 // 10 пород; порода выбирается из хэша названия
+// h — высота, thick — толщина ствола, limbs — число толстых сучьев, elev — подъём сучьев,
+// reach — размах кроны, leaf — размер листвы, shape — форма: dome (купол), cone (ель), palm (пальма)
 const SPECIES = [
-  { name: 'дуб',           h: [4, 6], spread: 1.0, droop: 0 },
-  { name: 'берёза',        h: [6, 8], spread: 0.5, droop: 0 },
-  { name: 'ива',           h: [4, 5], spread: 1.3, droop: 0.5 },
-  { name: 'двойной ствол', h: [5, 7], spread: 0.9, droop: 0, double: true },
-  { name: 'спираль',       h: [5, 7], spread: 0.8, droop: 0, twist: true },
-  { name: 'ель',           h: [7, 9], spread: 0.4, droop: -0.1 },
-  { name: 'пальма',        h: [6, 8], spread: 1.5, droop: 0.8, palm: true },
-  { name: 'сакура',        h: [4, 5], spread: 1.1, droop: 0.2 },
-  { name: 'баньян',        h: [3, 4], spread: 1.6, droop: 0.4, roots: true },
-  { name: 'кристалл',      h: [4, 6], spread: 0.6, droop: 0, crystal: true },
+  { name: 'дуб',           h: [5, 6.5], thick: 1.25, limbs: 5, elev: 0.5,  reach: 1.0,  leaf: 1.0,  shape: 'dome' },
+  { name: 'берёза',        h: [7, 9],   thick: 0.7,  limbs: 6, elev: 1.0,  reach: 0.55, leaf: 0.75, shape: 'dome' },
+  { name: 'ива',           h: [5, 6],   thick: 1.0,  limbs: 6, elev: 0.95, reach: 0.9,  leaf: 0.8,  shape: 'dome', droop: 1.1, stretch: 1.7 },
+  { name: 'двойной ствол', h: [5.5, 7], thick: 0.9,  limbs: 4, elev: 0.6,  reach: 0.9,  leaf: 0.95, shape: 'dome', double: true },
+  { name: 'спираль',       h: [6, 8],   thick: 0.85, limbs: 5, elev: 0.7,  reach: 0.75, leaf: 0.9,  shape: 'dome', twist: true },
+  { name: 'ель',           h: [8, 10],  thick: 0.8,  limbs: 0, elev: 0,    reach: 0.8,  leaf: 0.9,  shape: 'cone' },
+  { name: 'пальма',        h: [7, 9],   thick: 0.6,  limbs: 0, elev: 0,    reach: 1.2,  leaf: 1.0,  shape: 'palm' },
+  { name: 'сакура',        h: [4, 5],   thick: 1.1,  limbs: 6, elev: 0.3,  reach: 1.3,  leaf: 1.05, shape: 'dome' },
+  { name: 'баньян',        h: [4, 5],   thick: 1.6,  limbs: 6, elev: 0.25, reach: 1.5,  leaf: 1.1,  shape: 'dome', roots: true },
+  { name: 'кристалл',      h: [5, 7],   thick: 0.9,  limbs: 5, elev: 0.7,  reach: 0.8,  leaf: 0.8,  shape: 'dome', crystal: true },
 ];
 
 // настроения: выбираются вручную на каждую песню
+// wind — изгиб ствола, wiggle — извилистость сучьев, reachK — размах, droopK — провисание веток
 const MOODS = {
-  energetic: { leaves: [0x3fbf5a, 0x7fe04f, 0x2fa37a, 0xf2c94c], trunk: 0x7a4f2e, winding: true,  spreadK: 1,   droopK: 1,   particle: 0xffd27a },
-  sad:       { leaves: [0x6b6b6b, 0x7d7d7d, 0x4f4f4f],           trunk: 0x4a4a4a, winding: false, spreadK: 0.5, droopK: 0,   particle: 0xbbbbbb },
+  energetic: { leaves: [0x3fbf5a, 0x7fe04f, 0x2fa37a, 0xf2c94c], trunk: 0x7a4f2e, wind: 0.1,  wiggle: 0.9,  reachK: 1.0,  droopK: 1.0, particle: 0xffd27a },
+  sad:       { leaves: [0x8c8c8c, 0xa0a0a0, 0x707070],           trunk: 0x5c5c5c, wind: 0,    wiggle: 0,    reachK: 0.65, droopK: 0,   particle: 0xbbbbbb },
   // спокойное: пастель, обычный ствол — доработаем позже
-  calm:      { leaves: [0xa8d8b9, 0xc9e7d3, 0xbfd9e8, 0xf3e3b0], trunk: 0xbfa98f, winding: false, spreadK: 1,   droopK: 0.5, particle: 0xffffff },
+  calm:      { leaves: [0xa8d8b9, 0xc9e7d3, 0xbfd9e8, 0xf3e3b0], trunk: 0xbfa98f, wind: 0.03, wiggle: 0.25, reachK: 1.0,  droopK: 0.4, particle: 0xffffff },
 };
 
 // ================= ВСПОМОГАТЕЛЬНОЕ =================
@@ -96,126 +107,241 @@ function rng(seed) {
   };
 }
 
-const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
-// сфера для листвы: октаэдр, каждая грань делится на 4 — получается 32 грани
-const OCT = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-const OCT_FACES = [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 4, 2], [1, 3, 4], [1, 5, 3], [1, 2, 5]];
-const onSphere = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
-const midPt = (a, b) => onSphere([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
-const SPHERE = [];
-for (const f of OCT_FACES) {
-  const [a, b, c] = f.map(i => OCT[i]);
-  const ab = midPt(a, b), bc = midPt(b, c), ca = midPt(c, a);
-  SPHERE.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]);
+const vadd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const vmul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const vnorm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vlerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+// точка на кривой через три точки
+const bez = (p, t) => { const u = 1 - t; return [0, 1, 2].map(j => u * u * p[0][j] + 2 * u * t * p[1][j] + t * t * p[2][j]); };
+// точка на ломаной, f от 0 до 1
+function polyAt(pts, f) {
+  const x = Math.min(0.9999, Math.max(0, f)) * (pts.length - 1), i = Math.floor(x);
+  return vlerp(pts[i], pts[i + 1], x - i);
 }
-const LEAF_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, emissive: 0x0d1f12 }); // листва с тенью
+function scalarAt(arr, f) {
+  const x = Math.min(0.9999, Math.max(0, f)) * (arr.length - 1), i = Math.floor(x);
+  return arr[i] + (arr[i + 1] - arr[i]) * (x - i);
+}
+
+const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85, side: THREE.DoubleSide });
+const LEAF_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, emissive: 0x0d1f12, side: THREE.DoubleSide });
+
+// икосаэдр: 20 граней, из него получаются «камни» листвы, как на референсе
+const PHI = (1 + Math.sqrt(5)) / 2;
+const ICO_V = [[-1, PHI, 0], [1, PHI, 0], [-1, -PHI, 0], [1, -PHI, 0], [0, -1, PHI], [0, 1, PHI], [0, -1, -PHI], [0, 1, -PHI], [PHI, 0, -1], [PHI, 0, 1], [-PHI, 0, -1], [-PHI, 0, 1]].map(vnorm);
+const ICO_F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+
+const newMesh = () => ({ pos: [], col: [] });
+function tri(T, a, b, c, color, shade) {
+  T.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+  const r = Math.min(1, color.r * shade), g = Math.min(1, color.g * shade), bl = Math.min(1, color.b * shade);
+  for (let k = 0; k < 3; k++) T.col.push(r, g, bl);
+}
+
+// труба по точкам: кольца делят вершины, поэтому щелей нет. sides = 3 даёт ветку из трёх вытянутых граней
+function tube(T, pts, radii, color, sides, cap) {
+  const n = pts.length, rings = [];
+  const along = vsub(pts[n - 1], pts[0]);
+  const ref = Math.abs(vnorm(along)[1]) > 0.85 ? [1, 0, 0] : [0, 1, 0];
+  for (let i = 0; i < n; i++) {
+    const t = vnorm(vsub(pts[Math.min(n - 1, i + 1)], pts[Math.max(0, i - 1)]));
+    const u = vnorm(vcross(t, ref)), v = vcross(t, u);
+    const ring = [];
+    for (let s = 0; s < sides; s++) {
+      const a = s / sides * Math.PI * 2, c = Math.cos(a) * radii[i], d = Math.sin(a) * radii[i];
+      ring.push([pts[i][0] + u[0] * c + v[0] * d, pts[i][1] + u[1] * c + v[1] * d, pts[i][2] + u[2] * c + v[2] * d]);
+    }
+    rings.push(ring);
+  }
+  for (let i = 0; i < n - 1; i++) {
+    for (let s = 0; s < sides; s++) {
+      const s2 = (s + 1) % sides, sh = 0.9 + 0.1 * (s % 2);
+      tri(T, rings[i][s], rings[i][s2], rings[i + 1][s2], color, sh);
+      tri(T, rings[i][s], rings[i + 1][s2], rings[i + 1][s], color, sh);
+    }
+  }
+  if (cap) {
+    const top = rings[n - 1];
+    if (sides === 3) tri(T, top[0], top[1], top[2], color, 1);
+    else for (let s = 1; s < sides - 1; s++) tri(T, top[0], top[s], top[s + 1], color, 1);
+  }
+}
+
+// облачко листвы: икосаэдр со сдвинутыми вершинами; общие вершины двигаются одинаково, поэтому граней без щелей
+function clump(T, c, rad, color, sx, sy, sz2, rr) {
+  const jit = ICO_V.map(() => 0.8 + 0.4 * rr());
+  const V = ICO_V.map((v, i) => [c[0] + v[0] * rad * sx * jit[i], c[1] + v[1] * rad * sy * jit[i], c[2] + v[2] * rad * sz2 * jit[i]]);
+  for (const [a, b, d] of ICO_F) {
+    const mid = [(V[a][0] + V[b][0] + V[d][0]) / 3 - c[0], (V[a][1] + V[b][1] + V[d][1]) / 3 - c[1], (V[a][2] + V[b][2] + V[d][2]) / 3 - c[2]];
+    const ny = vnorm(mid)[1];
+    tri(T, V[a], V[b], V[d], color, 0.72 + 0.34 * (ny * 0.5 + 0.5) + (rr() - 0.5) * 0.08);
+  }
+}
 
 // ================= ПОСТРОЕНИЕ ДЕРЕВА =================
 function buildTree(name, plays, mood) {
   const seed = hash(name);
-  const r = rng(seed);
+  // отдельные генераторы: структура и каждая ветка не зависят от числа прослушиваний,
+  // поэтому при росте дерево достраивается, а не меняется целиком
+  const rs = rng(seed ^ 0x1234567);
+  const rb = rng(seed ^ 0x7654321);
   const sp = SPECIES[seed % SPECIES.length];
   const M = MOODS[mood] || MOODS.energetic;
-  const spread = sp.spread * M.spreadK;
-  const droop = sp.droop * M.droopK;
   const leafColors = M.leaves.map(c => new THREE.Color(c));
+  const nCol = leafColors.length;
   const trunkColor = new THREE.Color(M.trunk);
-  const lianaColor = new THREE.Color(0x2e7d32);
+  const lianaColor = leafColors[0].clone().multiplyScalar(0.5);
 
-  const W = { pos: [], col: [] };   // дерево
-  const LF = { pos: [], col: [] };  // листва (светящиеся облачка)
-  const tri = (a, b, c, color, T = W) => {
-    T.pos.push(...a, ...b, ...c);
-    for (let k = 0; k < 3; k++) T.col.push(color.r, color.g, color.b);
-  };
-  // «шип»: три полигона от кольца у основания к точке
-  const spike = (base, tip, rad, color, T = W) => {
-    const ring = [0, 1, 2].map(k => {
-      const a = k / 3 * Math.PI * 2;
-      return [base[0] + Math.cos(a) * rad, base[1], base[2] + Math.sin(a) * rad];
-    });
-    tri(ring[0], ring[1], tip, color, T);
-    tri(ring[1], ring[2], tip, color, T);
-    tri(ring[2], ring[0], tip, color, T);
-    tri(ring[0], ring[2], ring[1], color, T); // основание: ветка объёмная
-  };
+  const g = growth(plays);
+  const sz = 0.3 + 0.7 * g;
+  const crown = radiusOf(plays);
+  const H = (sp.h[0] + rs() * (sp.h[1] - sp.h[0])) * (0.35 + 0.65 * g);
+  const trunkR = (0.12 + 0.55 * g) * sp.thick;     // толстый уже на 50 прослушиваниях
+  const leafK = (0.5 + 0.5 * sz) * sp.leaf;
 
-  const H = (sp.h[0] + r() * (sp.h[1] - sp.h[0])) * (1 + 0.1 * Math.log10(1 + plays));
-  const trunkR = 0.2 + 0.06 * Math.log10(1 + plays); // толще ствол — меньше «иголок»
+  const W = newMesh();   // ствол, сучья, ветки, корни, лианы
+  const LF = newMesh();  // листва
 
-  // ствол (шестигранный конус); у двойного ствола два
-  const trunks = sp.double ? [[0, 0, 1], [0.6, 0.3, 0.8]] : [[0, 0, 1]];
-  for (const [ox, oz, k] of trunks) {
-    const h = H * k;
-    for (let s = 0; s < 6; s++) {
-      const a0 = s / 6 * Math.PI * 2, a1 = (s + 1) / 6 * Math.PI * 2;
-      tri([ox + Math.cos(a0) * trunkR, 0, oz + Math.sin(a0) * trunkR],
-          [ox + Math.cos(a1) * trunkR, 0, oz + Math.sin(a1) * trunkR],
-          [ox, h, oz], trunkColor);
+  // ---- стволы (у двойного — два), по кольцам, с изгибом
+  const trunks = [];
+  const nTr = sp.double ? 2 : 1;
+  for (let k = 0; k < nTr; k++) {
+    const hk = H * (k ? 0.82 : 1);
+    const base = k ? [trunkR * 1.5, 0, trunkR * 0.7] : [0, 0, 0];
+    const lean = k ? [0.22, 0, 0.1] : (sp.double ? [-0.16, 0, -0.08] : [0, 0, 0]);
+    const ph = rs() * 6.28;
+    const amp = (M.wind + (sp.twist ? 0.09 : 0) + (sp.shape === 'palm' ? 0.12 : 0)) * H;
+    const pts = [];
+    for (let i = 0; i <= 5; i++) {
+      const f = i / 5, ang = ph + f * (sp.twist ? 5 : 2.4), a = amp * Math.pow(f, 0.8);
+      pts.push([base[0] + lean[0] * f * hk + Math.cos(ang) * a, hk * f, base[2] + lean[2] * f * hk + Math.sin(ang) * a]);
     }
+    const radii = [1.35, 1.0, 0.88, 0.76, 0.64, 0.5].map(m => m * trunkR * (k ? 0.75 : 1));
+    tube(W, pts, radii, trunkColor, 6, true);
+    trunks.push({ pts, radii });
   }
-  const blob = (cx, cy, cz, rad, color) => {
-    for (const face of SPHERE) {
-      const V = face.map(([x, y, z]) => {
-        const k = rad * (0.8 + 0.4 * r());
-        return [cx + x * k, cy + y * k * 0.7, cz + z * k];
-      });
-      tri(V[0], V[1], V[2], color.clone().multiplyScalar(0.85 + 0.3 * r()), LF);
-    }
-  };
+  const topPt = trunks[0].pts[5];
 
-  // корни: толще с ростом; у баньяна их больше
-  const nRoots = sp.roots ? 6 : 3;
-  const rootLen = (0.3 + 0.05 * Math.log10(1 + plays)) * (sp.roots ? 2 : 1);
+  // ---- корни
+  const nRoots = sp.roots ? 8 : 5;
   for (let k = 0; k < nRoots; k++) {
-    const a = k / nRoots * Math.PI * 2;
-    spike([Math.cos(a) * trunkR, 0, Math.sin(a) * trunkR], [Math.cos(a) * (trunkR + rootLen), -rootLen * 0.5, Math.sin(a) * (trunkR + rootLen)], trunkR * 0.5, trunkColor);
+    const a = k / nRoots * Math.PI * 2 + rs() * 0.5, c = Math.cos(a), s = Math.sin(a);
+    const ext = trunkR * (sp.roots ? 3.0 : 2.2);
+    tube(W, [[c * trunkR * 0.4, trunkR * 0.8, s * trunkR * 0.4], [c * trunkR * 1.4, trunkR * 0.3, s * trunkR * 1.4], [c * ext, 0.02, s * ext]],
+      [trunkR * 0.5, trunkR * 0.34, trunkR * 0.1], trunkColor, 4, true);
   }
 
-  // крона: толстые сучья, от них отходят ветки (их число = прослушиваниям, не больше 1000)
-  const CROWN = 2 + Math.min(plays, 1000) / 200;
+  // ---- толстые сучья (купольные породы)
   const limbs = [];
-  const nLimbs = 3 + Math.floor(r() * 3);
-  for (let k = 0; k < nLimbs; k++) {
-    const a = k / nLimbs * Math.PI * 2 + r() * 0.6;
-    const base = [Math.cos(a) * trunkR * 0.3, H * 0.45, Math.sin(a) * trunkR * 0.3];
-    const tip = [Math.cos(a) * CROWN * 0.7, H * (0.85 + r() * 0.2), Math.sin(a) * CROWN * 0.7];
-    limbs.push({ base, tip });
-    spike(base, tip, trunkR * (0.55 - 0.1 * k / nLimbs), trunkColor);
-  }
-  const tips = [];
+  trunks.forEach((tr, ti) => {
+    for (let k = 0; k < sp.limbs; k++) {
+      const f0 = 0.42 + 0.4 * ((k * 0.618 + rs() * 0.3) % 1);
+      const a = (k / sp.limbs) * Math.PI * 2 + rs() * 0.7 + ti * 1.1;
+      const horiz = crown * 0.62 * sp.reach * M.reachK * (0.78 + 0.45 * rs());
+      const start = polyAt(tr.pts, f0);
+      const rise = sp.elev * horiz * (0.8 + 0.4 * rs());
+      const perp = [-Math.sin(a), 0, Math.cos(a)];
+      const wig = M.wiggle * horiz * 0.35 * (rs() - 0.5) * 2;
+      const tip = [start[0] + Math.cos(a) * horiz + perp[0] * wig, start[1] + rise, start[2] + Math.sin(a) * horiz + perp[2] * wig];
+      const mid = [(start[0] + tip[0]) / 2 - perp[0] * wig * 0.8, (start[1] + tip[1]) / 2 + 0.12 * horiz, (start[2] + tip[2]) / 2 - perp[2] * wig * 0.8];
+      const r0 = scalarAt(tr.radii, f0) * 0.62;
+      tube(W, [start, mid, tip], [r0, r0 * 0.66, r0 * 0.3], trunkColor, 5, true);
+      limbs.push({ pts: [start, mid, tip], a });
+    }
+  });
+
+  // форма облачков листвы по породе
+  const leafShape = () => sp.crystal ? [0.55, 1.9, 0.55] : [1, (sp.stretch || 0.88), 1];
+
+  // ---- ветки: одна на каждое прослушивание (не больше 1000), листва собирается на их концах
   const nB = Math.min(plays, MAX_BRANCHES);
+  const clumpEvery = Math.max(1, Math.ceil(nB / MAX_CLUMPS));
+  const clumpK = Math.min(1.8, 1 + 0.35 * Math.sqrt(clumpEvery - 1));
+  const branchR = 0.045 + 0.06 * g;
+  const tips = [];
   for (let i = 0; i < nB; i++) {
-    const limb = limbs[i % limbs.length];
-    const t = r();
-    const b = [0, 1, 2].map(j => limb.base[j] + (limb.tip[j] - limb.base[j]) * t);
-    const ang = r() * Math.PI * 2;
-    const len = (0.4 + r() * 0.5) * (1.1 - 0.4 * t) * (0.7 + 0.3 * Math.min(1, plays / 200)) * (sp.crystal ? 1.6 : 1);
-    const dir = [Math.cos(ang) * spread, 0.3 + r() * 0.7 - droop * t, Math.sin(ang) * spread];
-    const dl = Math.hypot(dir[0], dir[1], dir[2]);
-    const tip = [0, 1, 2].map(j => b[j] + dir[j] / dl * len);
-    if (M.winding) { tip[0] += Math.sin(i * 1.7) * 0.4; tip[2] += Math.cos(i * 2.3) * 0.4; }
-    spike(b, tip, trunkR * (0.3 - 0.15 * t) + 0.04, trunkColor);
+    const q = [rb(), rb(), rb(), rb(), rb(), rb()];
+    let b, tip, t, ci;
+    if (sp.shape === 'cone') {
+      t = 0.12 + 0.86 * Math.pow(q[0], 0.85);
+      b = polyAt(trunks[0].pts, t);
+      const ang = i * 2.39996 + q[1] * 0.6;
+      const L = (crown * 0.5 * sp.reach * M.reachK) * (1.08 - t) * (0.75 + 0.45 * q[2]) + 0.15;
+      tip = [b[0] + Math.cos(ang) * L, b[1] + (-0.15 + 0.25 * q[3]) * L, b[2] + Math.sin(ang) * L];
+      ci = Math.floor(t * nCol);
+    } else if (sp.shape === 'palm') {
+      t = 1; b = topPt.slice();
+      const ang = i * 2.39996 + q[1] * 0.8;
+      const L = crown * 0.65 * sp.reach * (0.7 + 0.5 * q[2]);
+      tip = [b[0] + Math.cos(ang) * L, b[1] + (0.5 - 0.95 * q[3]) * L * 0.55, b[2] + Math.sin(ang) * L];
+      ci = i;
+    } else {
+      const li = i % limbs.length, limb = limbs[li];
+      t = 0.18 + 0.82 * Math.pow(q[0], 0.7);
+      b = bez(limb.pts, t);
+      const ang = limb.a + (q[1] - 0.5) * 3.2;
+      const up = 0.3 + 0.7 * q[2] - (sp.droop || 0) * M.droopK * (0.3 + t);
+      const L = crown * 0.2 * (0.6 + 0.7 * q[3]) * (1.15 - 0.45 * t) * Math.sqrt(sp.reach * M.reachK);
+      const h = 0.8 + 0.6 * q[4];
+      const dir = vnorm([Math.cos(ang) * h, up, Math.sin(ang) * h]);
+      tip = vadd(b, vmul(dir, L));
+      tip[0] += M.wiggle * Math.sin(i * 1.7) * 0.3 * L;
+      tip[2] += M.wiggle * Math.cos(i * 2.3) * 0.3 * L;
+      ci = li;
+    }
+    const r0 = branchR * (sp.shape === 'palm' ? 1.2 : 1.1 - 0.5 * t);
+    tube(W, [b, tip], [r0, r0 * 0.35], trunkColor, 3, true);
     tips.push(tip);
+
+    if (i % clumpEvery === 0) {
+      const rr = rng(seed + 977 * (i + 1));
+      let rad = leafK * clumpK * (0.7 + 0.35 * rr());
+      let [sx, sy, szz] = leafShape();
+      const c = tip.slice();
+      if (sp.shape === 'cone') { rad = rad * (1.2 - t) + 0.12; sx = szz = 1.15; sy = 0.5; }
+      else if (sp.shape === 'palm') { sx = szz = 1.5; sy = 0.3; }
+      else if (sp.stretch) { c[1] -= rad * 0.5; }
+      const col = leafColors[(ci + (rr() < 0.2 ? 1 : 0)) % nCol];
+      clump(LF, c, rad, col, sx, sy, szz, rr);
+    }
   }
 
-  // листва: облачки собираются на концах сучьев, образуя купол
-  const nBlobs = Math.min(40, 4 + Math.floor(plays / 30));
-  const leafCol = leafColors.map(c => c.clone());
-  for (let i = 0; i < nBlobs; i++) {
-    const limb = limbs[i % limbs.length];
-    const jx = (r() - 0.5) * CROWN * 0.8, jz = (r() - 0.5) * CROWN * 0.8;
-    const cx = limb.tip[0] + jx, cz = limb.tip[2] + jz;
-    const cy = H * 0.9 + r() * CROWN * 0.3;
-    blob(cx, cy, cz, 0.7 + r() * CROWN * 0.25, leafCol[i % leafCol.length]);
+  // ---- большие облачки на концах сучьев и в центре кроны: купол всегда цельный
+  if (sp.shape === 'dome') {
+    limbs.forEach((lb, li) => {
+      const rr = rng(seed + 55 * (li + 1));
+      const [sx, sy, szz] = leafShape();
+      const rad = leafK * 1.1 * (0.9 + 0.2 * rr());
+      clump(LF, vadd(lb.pts[2], [0, 0.1 * leafK, 0]), rad, leafColors[li % nCol], sx, sy, szz, rr);
+    });
+    for (let k = 0; k < 4; k++) {
+      const rr = rng(seed + 101 * (k + 1));
+      const a = k / 4 * Math.PI * 2 + 0.5;
+      const [sx, sy, szz] = leafShape();
+      clump(LF, vadd(topPt, [Math.cos(a) * 0.45 * leafK, 0.25 * leafK, Math.sin(a) * 0.45 * leafK]), leafK * 1.15, leafColors[k % nCol], sx, sy, szz, rr);
+    }
+  } else if (sp.shape === 'cone') {
+    clump(LF, vadd(topPt, [0, 0.3 * leafK, 0]), leafK * 0.7, leafColors[nCol - 1], 0.8, 1.7, 0.8, rng(seed + 7));
   }
 
-  // лианы: одна на каждые 10 прослушиваний, свисают с веток
-  const nL = Math.floor(plays / LIANA_EVERY);
-  for (let i = 0; i < nL && tips.length; i++) {
-    const tip = tips[Math.floor(r() * tips.length)];
-    const len = 1.5 + r() * 2.5;
-    spike(tip, [tip[0], tip[1] - len, tip[2]], 0.04, lianaColor);
+  // ---- воздушные корни баньяна
+  if (sp.roots) {
+    const na = 3 + Math.floor(5 * g);
+    for (let k = 0; k < na && limbs.length; k++) {
+      const lb = limbs[k % limbs.length].pts[1], rr = 0.05 + 0.08 * g;
+      tube(W, [[lb[0], lb[1] - 0.1, lb[2]], [lb[0] * 1.02, lb[1] * 0.5, lb[2] * 1.02], [lb[0] * 1.04, 0.02, lb[2] * 1.04]], [rr, rr * 0.9, rr * 1.2], trunkColor, 4, false);
+    }
+  }
+
+  // ---- лианы: одна на каждые 10 прослушиваний, свисают с концов веток
+  const nL = Math.min(Math.floor(plays / LIANA_EVERY), MAX_LIANAS);
+  for (let m = 0; m < nL && tips.length; m++) {
+    const rl = rng(seed + 31337 + m * 131);
+    const tp = tips[Math.floor(rl() * tips.length)];
+    const Ll = (1.2 + rl() * 2.2) * (0.5 + 0.5 * sz), sw = 0.18 * rl(), k = 0.6 + 0.4 * sz;
+    tube(W, [tp, [tp[0] + sw, tp[1] - Ll * 0.5, tp[2] - sw], [tp[0] - sw, tp[1] - Ll, tp[2] + sw]], [0.05 * k, 0.042 * k, 0.018 * k], lianaColor, 3, true);
   }
 
   const geom = new THREE.BufferGeometry();
@@ -225,18 +351,19 @@ function buildTree(name, plays, mood) {
   const leafGeom = new THREE.BufferGeometry();
   leafGeom.setAttribute('position', new THREE.Float32BufferAttribute(LF.pos, 3));
   leafGeom.setAttribute('color', new THREE.Float32BufferAttribute(LF.col, 3));
+  leafGeom.computeVertexNormals();
 
   const group = new THREE.Group();
   group.add(new THREE.Mesh(geom, MAT));
   group.add(new THREE.Mesh(leafGeom, LEAF_MAT));
 
-  // частицы (до 1000) или светлячки (после 1000, по одному на 10, максимум 500)
-  const crownR = radiusOf(plays);
-  const crownY = H * 0.8;
+  // ---- частицы (до 1000) или светлячки (после 1000, по одному на 10, максимум 500)
+  const crownY = H * 0.85;
   const nP = plays <= MAX_PARTICLES ? plays : 0;
-  if (nP) group.add(makePoints(nP, crownR, crownY, M.particle, 0.08, r, 'p'));
+  const rp = rng(seed ^ 0x5555);
+  if (nP) group.add(makePoints(nP, crown, crownY, M.particle, 0.08, rp, 'p'));
   const nF = plays > MAX_PARTICLES ? Math.min(Math.floor(plays / FIREFLY_EVERY), MAX_FIREFLIES) : 0;
-  if (nF) group.add(makePoints(nF, crownR * 1.3, crownY, 0xd9ff66, 0.14, r, 'f'));
+  if (nF) group.add(makePoints(nF, crown * 1.3, crownY, 0xd9ff66, 0.14, rp, 'f'));
 
   return { group, species: sp.name };
 }
@@ -258,8 +385,6 @@ function makePoints(n, R, cy, color, size, r, kind) {
   p.userData = { base, phase, kind };
   return p;
 }
-
-function radiusOf(plays) { return 1.5 + Math.min(plays, 1000) / 300; }
 
 // ================= ЛЕС =================
 const scene = new THREE.Scene();
@@ -288,7 +413,11 @@ const selected = new Set(); // название → { name, plays, mood, group, 
 
 function setSong(name, plays, mood, doLayout = true) {
   const old = songs.get(name);
-  if (old) scene.remove(old.group);
+  if (old) {
+    scene.remove(old.group);
+    // освобождаем память старого дерева (важно при росте удержанием)
+    old.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isPoints || o === old.group.userData.ring) o.material.dispose(); });
+  }
   const { group, species } = buildTree(name, plays, mood);
   if (old) group.position.copy(old.group.position);
   const R = radiusOf(plays);
@@ -311,7 +440,7 @@ function layout() {
   const placed = [];
   for (const s of list) {
     const rad = radiusOf(s.plays);
-    const norm = Math.min(s.plays, 1000) / 1000;
+    const norm = Math.sqrt(Math.min(s.plays, 1000) / 1000);
     const rr = rng(hash(s.name + '|pos'));
     let x = 0, z = 0;
     for (let tries = 0; tries < 60; tries++) {
