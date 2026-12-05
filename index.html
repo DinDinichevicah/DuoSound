@@ -41,7 +41,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 19</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 20</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -121,7 +121,7 @@
     // Размер и форма зависят только от прослушиваний и названия, не от места на карте.
     // 0 — семечко, 1 — росточек с цветком, дальше — дерево, которое растёт без предела.
     function buildTree(name, plays) {
-      const growth = Math.log10(plays + 1) / 3;  // 1000 прослушиваний ≈ 1
+      const growth = Math.pow(plays / 1000, 0.8);  // 1000 прослушиваний ≈ 1, дальше растёт без предела
       const next = rng(hash(name) ^ 0x5bd1e995);
       const pick = (a) => a[0] + next() * (a[1] - a[0]);
 
@@ -139,7 +139,7 @@
         const sg = img.getContext('2d');
         sg.fillStyle = 'hsl(30 30% 25%)';
         sg.beginPath(); sg.ellipse(20, 14, 10, 4, 0, 0, Math.PI * 2); sg.fill();
-        return { name, plays, hue: glowH, img, crown: { x: 20, y: 10, r: 6 }, foot: 6, tw: 40, th: 20, lcx: 20, lbase: 14, x: 0, y: 0, particles: [] };
+        return { name, plays, hue: glowH, img, fg: img, crown: { x: 20, y: 10, r: 6 }, foot: 6, tw: 40, th: 20, lcx: 20, lbase: 14, x: 0, y: 0, particles: [] };
       }
 
       // Геометрия: корни в точке (0, 0), ветки растут вверх (отрицательный y).
@@ -326,7 +326,7 @@
       tg.globalCompositeOperation = 'source-over';
 
       return {
-        name, plays, hue: glowH, img,
+        name, plays, hue: glowH, img, fg,
         crown: { x: cxC - minX, y: cyC - minY, r: rC },
         foot: rC,
         tw: W, th: H, lcx: -minX, lbase: -minY, x: 0, y: 0, particles: [],
@@ -654,7 +654,14 @@
       for (const tr of list2) {
         const k = treeScale(tr);
         const left = toSX(tr.x) - tr.lcx * k, top = toSY(tr.y) - tr.lbase * k;
-        if (p.x >= left && p.x <= left + tr.tw * k && p.y >= top && p.y <= top + tr.th * k) return tr;
+        if (p.x < left || p.x > left + tr.tw * k || p.y < top || p.y > top + tr.th * k) continue;
+        // Смотрим, есть ли рядом с пальцем настоящие ветки или листья (допуск — несколько пикселей экрана)
+        const px = Math.floor((p.x - left) / k), py = Math.floor((p.y - top) / k);
+        const tol = Math.max(3, Math.ceil(4 / k));
+        const data = tr.fg.getContext('2d').getImageData(px - tol, py - tol, tol * 2 + 1, tol * 2 + 1).data;
+        for (let i = 3; i < data.length; i += 4) {
+          if (data[i] > 60) return tr;
+        }
       }
       return null;
     }
