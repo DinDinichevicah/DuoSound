@@ -30,15 +30,16 @@
     <button id="zin">+</button>
     <button id="zout">−</button>
     <button id="zreset">Сбросить вид</button>
+    <button id="moveMode">Переставлять деревья: выкл</button>
   </div>
   <p id="info"></p>
-  <p style="font-size:0.85em;opacity:0.7;text-align:center">Колесо или кнопки — масштаб. Тянуть фон — сдвинуть лес. Тянуть дерево — переставить его.</p>
+  <p style="font-size:0.85em;opacity:0.7;text-align:center">Тянуть фон — сдвинуть лес. Нажать на дерево — изменить число прослушиваний. Колесо — масштаб.</p>
   <div style="text-align:center;margin:8px 0">
     <input id="editName" placeholder="Название песни (как в файле)" style="width:60%">
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 10</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 11</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -46,11 +47,8 @@
     const STATS_URL = 'https://duosound.onrender.com';
     const FW = 720, FH = 480;             // размер окна леса на экране
     const WORLD_W = 1400, WORLD_H = 900;  // размер всего леса
-    const GW = 240, GH = 300;             // сетка одного дерева, 1 клетка = 1 пиксель
-    const TW = GW, TH = GH;
-    const LCX = GW / 2;                   // центр ствола внутри картинки дерева
-    const LBASE = GH - 8;                 // уровень земли внутри картинки дерева
-    const MAX_SEGS = 1500;                // максимум веток на одно дерево
+    const MAX_SEGS = 10000;               // максимум веток на одно дерево (= максимум прослушиваний)
+    const PARTICLE_EVERY = 10;            // одна частица на каждые 10 прослушиваний
 
     const picker = document.getElementById('picker');
     const player = document.getElementById('player');
@@ -67,6 +65,7 @@
     let playStart = null;
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
+    let moveMode = false;        // режим перестановки деревьев
     const trees = new Map();     // песня → дерево
     let savedPos = {};           // сохранённые места деревьев (по названию)
     try { savedPos = JSON.parse(localStorage.getItem('duoPos') || '{}'); } catch (e) { savedPos = {}; }
@@ -98,8 +97,14 @@
     }
 
     // Строит дерево песни. Каждое прослушивание добавляет одну ветку (по очереди, в ширину),
-    // поэтому дерево растёт и обрастает деталями. 0 прослушиваний — семечко, 1 — росточек с цветком.
+    // поэтому дерево растёт и обрастает деталями. 0 — семечко, 1 — росточек с цветком.
     function buildTree(name, plays) {
+      const big = plays > 1500;               // большим деревьям нужна большая картинка
+      const GW = big ? 440 : 240;
+      const GH = big ? 520 : 300;
+      const LCX = GW / 2;
+      const LBASE = GH - 8;
+
       const r = rng(hash(name));
       const rnd = Array.from({ length: 512 }, () => r());
       let k = 0;
@@ -111,9 +116,9 @@
       const lean = (next() - 0.5) * 0.25;
       const flowerHue = (hue + 150 + next() * 60) % 360;
 
-      const growth = Math.min(1, Math.log10(plays + 1) / 3); // 0 — росточек, 1 — огромное дерево
-      const trunkLen = 6 + growth * 40;
-      const rootW = 1 + growth * 3.5;
+      const growth = Math.min(1, Math.log10(plays + 1) / 4); // 0 — росточек, 1 — 10000 прослушиваний
+      const trunkLen = 6 + growth * 60;
+      const rootW = 1 + growth * 4.5;
 
       const barkCols = ['#3b2a1e', '#5a4130', '#7a5a40'];
       const leafCols = [`hsl(${hue} 50% 20%)`, `hsl(${hue} 55% 34%)`, `hsl(${hue} 60% 50%)`];
@@ -131,11 +136,30 @@
           for (let dx = -rr; dx <= rr; dx++)
             if (dx * dx + dy * dy <= rr * rr + rr) put(x + dx, y + dy, c);
       }
+      function finish(crown) {
+        const img = document.createElement('canvas');
+        img.width = GW;
+        img.height = GH;
+        const tg = img.getContext('2d');
+        tg.fillStyle = 'rgba(10, 25, 18, 0.55)';
+        tg.beginPath();
+        tg.ellipse(LCX, LBASE + 2, 34 * GW / 240, 4, 0, 0, Math.PI * 2);
+        tg.fill();
+        for (let y = 0; y < GH; y++)
+          for (let x = 0; x < GW; x++) {
+            const c = grid[y * GW + x];
+            if (c) {
+              tg.fillStyle = c;
+              tg.fillRect(x, y, 1, 1);
+            }
+          }
+        return { name, plays, hue, img, crown, tw: GW, th: GH, lcx: LCX, lbase: LBASE, x: 0, y: 0, particles: [] };
+      }
 
       // Семечко: маленький холмик у земли
       if (plays === 0) {
         for (let dx = -2; dx <= 2; dx++) put(LCX + dx, LBASE, '#5a4130');
-        return { name, plays, hue, img: finishImage(grid), crown: { x: LCX, y: LBASE, r: 2 }, x: 0, y: 0, particles: [] };
+        return finish({ x: LCX, y: LBASE, r: 2 });
       }
 
       // Ветки в порядке появления: узел i имеет детей 2i+1 и 2i+2
@@ -169,7 +193,7 @@
       }
 
       // Пиксельная крона: круглое пятно со светом сверху-справа, тенью слева-снизу и рваным краем
-      function blob(cx, cy, R, cols) {
+      function blob(cx, cy, R, cols, bright) {
         for (let dy = -R; dy <= R; dy++)
           for (let dx = -R; dx <= R; dx++) {
             const d = dx * dx + dy * dy;
@@ -177,11 +201,8 @@
             if (d > R * R * 0.6 && (dx + dy) % 2 !== 0) continue;
             const lit = (-dx - dy) / (2 * R);
             let c = lit > 0.25 ? 2 : lit > -0.25 ? 1 : 0;
-            if (c === 2 && next() > 0.94) {
-              put(cx + dx, cy + dy, cols === flowerCols ? '#fff6d8' : highlight);
-            } else {
-              put(cx + dx, cy + dy, cols[c]);
-            }
+            if (c === 2 && next() > 0.94) put(cx + dx, cy + dy, bright);
+            else put(cx + dx, cy + dy, cols[c]);
           }
       }
 
@@ -191,45 +212,22 @@
 
       if (plays === 1) {
         // Росточек: один цветок на конце стебля
-        blob(order[0].x2, order[0].y2, 2, flowerCols);
+        blob(order[0].x2, order[0].y2, 2, flowerCols, '#fff6d8');
       } else {
-        const leafR = Math.max(1, Math.min(10, Math.round(1 + Math.sqrt(drawN) / 4)));
+        const leafR = Math.max(1, Math.min(11, Math.round(1 + Math.sqrt(drawN) / 9)));
         for (const node of tips) {
-          blob(node.x2, node.y2, Math.max(1, Math.round(leafR * (0.7 + next() * 0.5))), leafCols);
+          blob(node.x2, node.y2, Math.max(1, Math.round(leafR * (0.7 + next() * 0.5))), leafCols, highlight);
         }
       }
 
       const xs = tips.map((n) => n.x2), ys = tips.map((n) => n.y2);
       const minX = Math.min(...xs), maxX = Math.max(...xs);
       const minY = Math.min(...ys), maxY = Math.max(...ys);
-      const crown = {
+      return finish({
         x: (minX + maxX) / 2,
         y: (minY + maxY) / 2,
         r: Math.max(3, (maxX - minX) / 2 + 4),
-      };
-
-      return { name, plays, hue, img: finishImage(grid), crown, x: 0, y: 0, particles: [] };
-    }
-
-    // Переносит сетку клеток в картинку дерева
-    function finishImage(grid) {
-      const img = document.createElement('canvas');
-      img.width = TW;
-      img.height = TH;
-      const tg = img.getContext('2d');
-      tg.fillStyle = 'rgba(10, 25, 18, 0.55)';
-      tg.beginPath();
-      tg.ellipse(LCX, LBASE + 2, 34, 4, 0, 0, Math.PI * 2);
-      tg.fill();
-      for (let y = 0; y < GH; y++)
-        for (let x = 0; x < GW; x++) {
-          const c = grid[y * GW + x];
-          if (c) {
-            tg.fillStyle = c;
-            tg.fillRect(x, y, 1, 1);
-          }
-        }
-      return img;
+      });
     }
 
     function spawn(t, p) {
@@ -243,8 +241,9 @@
       p.h = t.hue + (Math.random() - 0.5) * 40;
     }
 
-    // Частиц столько же, сколько прослушиваний
-    function setParticleCount(t, n) {
+    // Одна частица на каждые 10 прослушиваний
+    function setParticleCount(t, plays) {
+      const n = Math.floor(plays / PARTICLE_EVERY);
       while (t.particles.length < n) {
         const p = {};
         spawn(t, p);
@@ -253,11 +252,23 @@
       t.particles.length = n;
     }
 
-    // Место для нового дерева: по спирали от центра, первые (самые большие) — в центре
-    function placeSpiral(i) {
-      const a = i * 2.399;
-      const rad = 55 * Math.sqrt(i);
-      return [WORLD_W / 2 + Math.cos(a) * rad * 1.4, WORLD_H / 2 + Math.sin(a) * rad];
+    // Место для нового дерева: случайное, но ближе к центру для больших и без наложения
+    function placeTree(name) {
+      const rnd = rng(hash(name + '|pos'));
+      const n = trees.size;
+      let x = WORLD_W / 2, y = WORLD_H / 2;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const a = rnd() * Math.PI * 2;
+        const rad = 40 + 70 * Math.sqrt(n + 1) * (0.4 + rnd());
+        x = WORLD_W / 2 + Math.cos(a) * rad * 1.5;
+        y = WORLD_H / 2 + Math.sin(a) * rad * 0.9;
+        let ok = true;
+        for (const tr of trees.values()) {
+          if (Math.hypot(tr.x - x, tr.y - y) < 70) { ok = false; break; }
+        }
+        if (ok) break;
+      }
+      return [x, y];
     }
 
     // Создаёт или перестраивает дерево, если число прослушиваний изменилось
@@ -267,11 +278,11 @@
       if (old && old.plays === plays) return old;
       const t = buildTree(name, plays);
       if (old) {
-        t.x = old.x; t.y = old.y; t.particles = old.particles;
+        t.x = old.x; t.y = old.y;
       } else if (savedPos[name]) {
         t.x = savedPos[name][0]; t.y = savedPos[name][1];
       } else {
-        [t.x, t.y] = placeSpiral(trees.size);
+        [t.x, t.y] = placeTree(name);
       }
       setParticleCount(t, plays);
       trees.set(name, t);
@@ -282,13 +293,38 @@
       try { localStorage.setItem('duoPos', JSON.stringify(savedPos)); } catch (e) { /* без сохранения мест */ }
     }
 
+    // Фоновая трава и кусты: случайно разбросаны, чтобы лес не выглядел геометрично
+    const decor = (() => {
+      const r = rng(7);
+      const out = [];
+      for (let i = 0; i < 320; i++) {
+        out.push({ x: r() * WORLD_W, y: r() * WORLD_H, s: 1 + Math.floor(r() * 3), kind: r() < 0.7 ? 0 : 1, c: r() });
+      }
+      return out;
+    })();
+
     function toSX(wx) { return (wx - cam.x) * cam.z + FW / 2; }
     function toSY(wy) { return (wy - cam.y) * cam.z + FH / 2; }
     function treeScale(tr) { return cam.z * 1.1 * (0.5 + 0.7 * (tr.y / WORLD_H)); }
 
+    function drawDecor() {
+      for (const d of decor) {
+        const sx = toSX(d.x), sy = toSY(d.y);
+        if (sx < -20 || sx > FW + 20 || sy < -20 || sy > FH + 20) continue;
+        const px = Math.max(1, Math.round(d.s * cam.z));
+        g.fillStyle = d.kind === 0
+          ? `hsl(${120 + d.c * 30} 35% ${14 + d.c * 8}%)`
+          : `hsl(${40 + d.c * 20} 50% ${30 + d.c * 15}%)`;
+        g.fillRect(sx, sy, px, px * 2);
+        g.fillRect(sx - px, sy + px, px, px);
+        g.fillRect(sx + px, sy + px, px, px);
+      }
+    }
+
     function frame(t) {
       g.imageSmoothingEnabled = false;
       g.clearRect(0, 0, FW, FH);
+      drawDecor();
       if (trees.size === 0) {
         g.fillStyle = '#e8f2ea';
         g.textAlign = 'center';
@@ -300,7 +336,7 @@
       for (const tr of sorted) {
         const k = treeScale(tr);
         const sx = toSX(tr.x), sy = toSY(tr.y);
-        g.drawImage(tr.img, sx - LCX * k, sy - LBASE * k, TW * k, TH * k);
+        g.drawImage(tr.img, sx - tr.lcx * k, sy - tr.lbase * k, tr.tw * k, tr.th * k);
         const ps = Math.max(1, k);
         for (const p of tr.particles) {
           p.y -= p.v;
@@ -308,7 +344,7 @@
           if (p.y < tr.crown.y - tr.crown.r * 1.4) spawn(tr, p);
           g.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(t / 600 + p.ph));
           g.fillStyle = `hsl(${p.h} 90% 78%)`;
-          g.fillRect(sx + (p.x - LCX) * k, sy + (p.y - LBASE) * k, p.s * ps, p.s * ps);
+          g.fillRect(sx + (p.x - tr.lcx) * k, sy + (p.y - tr.lbase) * k, p.s * ps, p.s * ps);
         }
         g.globalAlpha = 1;
         if (tr.name === shownName) {
@@ -447,10 +483,8 @@
       log('Ключ сброшен, введите новый при следующей записи');
     });
 
-    // Ручная правка числа прослушиваний: заменяет автоматический счёт для этой песни
-    document.getElementById('savePlays').addEventListener('click', async () => {
-      const name = document.getElementById('editName').value.trim();
-      const plays = Number(document.getElementById('editPlays').value);
+    // Сохраняет новое число прослушиваний на сервере и перестраивает дерево
+    async function saveManual(name, plays) {
       const key = getKey();
       if (!name || !key || !Number.isFinite(plays) || plays < 0) {
         log('Проверьте название, число и ключ');
@@ -460,22 +494,28 @@
         const r = await fetch(STATS_URL + '/manual', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-          body: JSON.stringify({ track: name, plays: plays }),
+          body: JSON.stringify({ track: name, plays: Math.round(plays) }),
         });
         log('Правка числа: ' + r.status);
         if (r.ok) {
-          counts[name] = plays;
+          counts[name] = Math.round(plays);
           ensureTree(name);
           if (name === shownName) updateTree(name);
         }
       } catch (e) {
         log('Ошибка правки: ' + e.message);
       }
+    }
+
+    document.getElementById('savePlays').addEventListener('click', () => {
+      const name = document.getElementById('editName').value.trim();
+      const plays = Number(document.getElementById('editPlays').value);
+      saveManual(name, plays);
     });
 
-    // Масштаб и перемещение
+    // Масштаб
     function zoomBy(f) {
-      cam.z = Math.min(4, Math.max(0.3, cam.z * f));
+      cam.z = Math.min(4, Math.max(0.2, cam.z * f));
     }
     document.getElementById('zin').addEventListener('click', () => zoomBy(1.25));
     document.getElementById('zout').addEventListener('click', () => zoomBy(0.8));
@@ -487,6 +527,12 @@
       zoomBy(e.deltaY < 0 ? 1.1 : 0.9);
     }, { passive: false });
 
+    document.getElementById('moveMode').addEventListener('click', (e) => {
+      moveMode = !moveMode;
+      e.target.textContent = 'Переставлять деревья: ' + (moveMode ? 'вкл' : 'выкл');
+      canvas.style.cursor = moveMode ? 'move' : 'grab';
+    });
+
     function toCanvas(e) {
       const rect = canvas.getBoundingClientRect();
       return { x: (e.clientX - rect.left) * (FW / rect.width), y: (e.clientY - rect.top) * (FH / rect.height) };
@@ -497,8 +543,8 @@
       const list2 = [...trees.values()].sort((a, b) => b.y - a.y);
       for (const tr of list2) {
         const k = treeScale(tr);
-        const left = toSX(tr.x) - LCX * k, top = toSY(tr.y) - LBASE * k;
-        if (p.x >= left && p.x <= left + TW * k && p.y >= top && p.y <= top + TH * k) return tr;
+        const left = toSX(tr.x) - tr.lcx * k, top = toSY(tr.y) - tr.lbase * k;
+        if (p.x >= left && p.x <= left + tr.tw * k && p.y >= top && p.y <= top + tr.th * k) return tr;
       }
       return null;
     }
@@ -507,16 +553,24 @@
     canvas.addEventListener('pointerdown', (e) => {
       const p = toCanvas(e);
       const hit = treeAt(p);
-      drag = hit
-        ? { tree: hit, sx: p.x, sy: p.y, ox: hit.x, oy: hit.y }
-        : { tree: null, sx: p.x, sy: p.y, ox: cam.x, oy: cam.y };
+      const moveThis = hit && moveMode;
+      drag = {
+        tree: hit,
+        moveThis: !!moveThis,
+        sx: p.x, sy: p.y,
+        ox: moveThis ? hit.x : cam.x,
+        oy: moveThis ? hit.y : cam.y,
+        moved: false,
+      };
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (!drag) return;
       const p = toCanvas(e);
       const dx = (p.x - drag.sx) / cam.z, dy = (p.y - drag.sy) / cam.z;
-      if (drag.tree) {
+      if (Math.hypot(p.x - drag.sx, p.y - drag.sy) > 5) drag.moved = true;
+      if (!drag.moved) return;
+      if (drag.moveThis) {
         drag.tree.x = drag.ox + dx;
         drag.tree.y = drag.oy + dy;
       } else {
@@ -525,7 +579,13 @@
       }
     });
     canvas.addEventListener('pointerup', () => {
-      if (drag && drag.tree) {
+      if (!drag) return;
+      if (!drag.moved && drag.tree) {
+        // Нажатие на дерево: спрашиваем новое число прослушиваний
+        const name = drag.tree.name;
+        const v = prompt('Сколько прослушиваний у «' + name + '»?', String(counts[name] || 0));
+        if (v !== null) saveManual(name, Number(v));
+      } else if (drag.moved && drag.moveThis && drag.tree) {
         savedPos[drag.tree.name] = [drag.tree.x, drag.tree.y];
         savePositions();
       }
