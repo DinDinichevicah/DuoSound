@@ -32,6 +32,7 @@
     <button id="zout">−</button>
     <button id="zreset">Сбросить вид</button>
     <button id="moveMode">Переставлять деревья: выкл</button>
+    <label>Скорость роста: <select id="speed"><option value="10">10 в сек</option><option value="30">30 в сек</option><option value="100">100 в сек</option><option value="300">300 в сек</option><option value="1000">1000 в сек</option></select></label>
     <button id="layout">Расставить по размеру</button>
     <button id="fullscreen">На весь экран</button>
   </div>
@@ -42,7 +43,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 24</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 25</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -67,7 +68,9 @@
     let playStart = null;
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
-    let moveMode = false;        // режим перестановки деревьев
+    let moveMode = false;
+    let growSpeed = 30;          // прослушиваний в секунду при зажатии
+    try { growSpeed = Number(localStorage.getItem('duoSpeed')) || 30; } catch (e) { /* по умолчанию 30 */ }        // режим перестановки деревьев
     const trees = new Map();     // песня → дерево
     let savedPos = {};           // сохранённые места деревьев (по названию)
     try { savedPos = JSON.parse(localStorage.getItem('duoPos') || '{}'); } catch (e) { savedPos = {}; }
@@ -472,30 +475,30 @@
       }
     }
 
-    // Расставляет все деревья: самое большое — в центре, дальше кольца наружу.
-    // В каждом кольце деревья примерно одного размера, ровно по окружности.
+    // Расставляет все деревья: большие ближе к центру, место у каждого случайное,
+    // но с тяготением к центру. Случайность задаётся названием, поэтому лес не прыгает при перезагрузке.
     function layoutForest() {
       const list = [...trees.values()].sort((a, b) => radiusOf(b) - radiusOf(a));
       if (!list.length) return;
       const cx = WORLD_W / 2, cy = WORLD_H / 2;
-      list[0].x = cx; list[0].y = cy;
-      let R = radiusOf(list[0]) * 1.2 + 30;
-      let idx = 1;
-      while (idx < list.length) {
-        const rmax = radiusOf(list[idx]);
-        const slotSpace = 2 * rmax + 30;
-        const circ = 2 * Math.PI * R * 1.15;
-        const slots = Math.max(1, Math.floor(circ / slotSpace));
-        const offset = R * 0.37;   // сдвиг кольца, чтобы деревья не стояли в одну линию
-        for (let s2 = 0; s2 < slots && idx < list.length; s2++, idx++) {
-          const a = (s2 / slots) * 2 * Math.PI + offset;
-          const t = list[idx];
-          t.x = cx + Math.cos(a) * R * 1.4;
-          t.y = cy + Math.sin(a) * R * 0.9;
+      const placed = [];
+      for (const t of list) {
+        const rnd = rng(hash(t.name + '|layout'));
+        let done = false;
+        for (let attempt = 0; attempt < 2000 && !done; attempt++) {
+          if (placed.length === 0) { t.x = cx; t.y = cy; done = true; break; }
+          // Радиус растёт с попытками: сначала пробуем center, потом всё дальше
+          const spread = 40 + attempt * 4;
+          const dist = spread * Math.pow(rnd(), 0.7);
+          const angle = rnd() * Math.PI * 2;
+          const x = cx + Math.cos(angle) * dist * 1.3;
+          const y = cy + Math.sin(angle) * dist * 0.85;
+          const clash = placed.some((o) => Math.hypot(o.x - x, o.y - y) < radiusOf(o) + radiusOf(t) + 6);
+          if (!clash) { t.x = x; t.y = y; done = true; }
         }
-        R += (2 * rmax + 30) * 1.1;
+        placed.push(t);
+        savedPos[t.name] = [t.x, t.y];
       }
-      for (const t of list) savedPos[t.name] = [t.x, t.y];
       savePositions();
     }
 
@@ -811,7 +814,7 @@
           drag.holding = true;
           drag.holdIv = setInterval(() => {
             const name = hit.name;
-            counts[name] = (counts[name] || 0) + 3;   // 3 за 100 мс = 30 в секунду
+            counts[name] = (counts[name] || 0) + Math.max(1, Math.round(growSpeed / 10));   // growSpeed в секунду, тик 100 мс
             ensureTree(name);
             updateTree(name);
           }, 100);
@@ -891,6 +894,12 @@
       if (document.fullscreenElement === canvas) setSize(window.innerWidth, window.innerHeight);
     });
 
+    const speedSel = document.getElementById('speed');
+    speedSel.value = String(growSpeed);
+    speedSel.addEventListener('change', () => {
+      growSpeed = Number(speedSel.value);
+      try { localStorage.setItem('duoSpeed', String(growSpeed)); } catch (e) { /* без сохранения */ }
+    });
     document.getElementById('layout').addEventListener('click', () => {
       layoutForest();
       log('Лес расставлен по размеру');
