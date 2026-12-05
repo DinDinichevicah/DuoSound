@@ -33,6 +33,10 @@
     <button id="zreset">Сбросить вид</button>
     <button id="moveMode">Переставлять деревья: выкл</button>
     <label>Скорость роста: <select id="speed"><option value="10">10 в сек</option><option value="30">30 в сек</option><option value="100">100 в сек</option><option value="300">300 в сек</option><option value="1000">1000 в сек</option></select></label>
+    <button id="selectMode">Выделять деревья: выкл</button>
+    <button id="randLow">Случайно 50–500</button>
+    <button id="randHigh">Случайно 500–2000</button>
+    <button id="clearSel">Снять выделение</button>
     <button id="layout">Расставить по размеру</button>
     <button id="fullscreen">На весь экран</button>
   </div>
@@ -43,7 +47,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 33</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 34</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -69,6 +73,8 @@
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
     let moveMode = false;
+    let selectMode = false;     // режим выделения: клик отмечает дерево
+    const selected = new Set();
     let growSpeed = 30;          // прослушиваний в секунду при зажатии
     try { growSpeed = Number(localStorage.getItem('duoSpeed')) || 30; } catch (e) { /* по умолчанию 30 */ }        // режим перестановки деревьев
     const trees = new Map();     // песня → дерево
@@ -681,6 +687,13 @@
           g.fillRect(sx + (p.x - tr.lcx) * k, sy + (p.y - tr.lbase) * k, size, size);
         }
         g.globalAlpha = 1;
+        if (selected.has(tr.name)) {
+          g.strokeStyle = 'rgba(255, 230, 120, 0.9)';
+          g.lineWidth = 2;
+          g.beginPath();
+          g.ellipse(sx + (tr.crown.x - tr.lcx) * k, sy + (tr.crown.y - tr.lbase) * k, tr.crown.r * k * 1.2, tr.crown.r * k * 0.8, 0, 0, Math.PI * 2);
+          g.stroke();
+        }
         if (tr.name === shownName) {
           g.fillStyle = '#ffe2b8';
           g.font = '12px sans-serif';
@@ -909,7 +922,7 @@
         holding: false,
       };
       // Зажатие на дереве (не в режиме перестановки): через 0.35 сек начинаем добавлять прослушивания
-      if (hit && !moveThis) {
+      if (hit && !moveThis && !selectMode) {
         drag.holdTimer = setTimeout(() => {
           drag.holding = true;
           drag.holdIv = setInterval(() => {
@@ -952,6 +965,12 @@
     canvas.addEventListener('pointerup', () => {
       if (!drag) return;
       stopHold(drag);
+      if (selectMode && drag.tree && !drag.moved) {
+        const nm = drag.tree.name;
+        if (selected.has(nm)) selected.delete(nm); else selected.add(nm);
+        drag = null;
+        return;
+      }
       if (drag.holding && drag.tree) {
         // Отпустили после зажатия: сохраняем итоговое число на сервере
         saveManual(drag.tree.name, counts[drag.tree.name]);
@@ -1000,6 +1019,25 @@
       growSpeed = Number(speedSel.value);
       try { localStorage.setItem('duoSpeed', String(growSpeed)); } catch (e) { /* без сохранения */ }
     });
+    document.getElementById('selectMode').addEventListener('click', (e) => {
+      selectMode = !selectMode;
+      e.target.textContent = 'Выделять деревья: ' + (selectMode ? 'вкл' : 'выкл');
+    });
+    document.getElementById('clearSel').addEventListener('click', () => {
+      selected.clear();
+      log('Выделение снято');
+    });
+    // Случайное число прослушиваний для всех выделенных деревьев
+    function randomizeSelected(min, max) {
+      if (!selected.size) { log('Сначала выделите деревья (включите режим выделения и кликните)'); return; }
+      for (const name of selected) {
+        const v = min + Math.floor(Math.random() * (max - min + 1));
+        saveManual(name, v);
+      }
+      log('Выделенным деревьям выставлено случайное число от ' + min + ' до ' + max);
+    }
+    document.getElementById('randLow').addEventListener('click', () => randomizeSelected(50, 500));
+    document.getElementById('randHigh').addEventListener('click', () => randomizeSelected(500, 2000));
     document.getElementById('layout').addEventListener('click', () => {
       layoutForest();
       log('Лес расставлен по размеру');
