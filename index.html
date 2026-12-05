@@ -16,6 +16,7 @@
     #info { text-align: center; font-size: 0.9em; opacity: 0.8; }
     .zoom { text-align: center; margin: 8px 0; }
     .zoom button { padding: 8px 14px; margin: 0 4px; }
+    #forest:fullscreen { width: 100vw; height: 100vh; max-width: none; margin: 0; border-radius: 0; }
   </style>
 </head>
 <body>
@@ -31,6 +32,7 @@
     <button id="zout">−</button>
     <button id="zreset">Сбросить вид</button>
     <button id="moveMode">Переставлять деревья: выкл</button>
+    <button id="fullscreen">На весь экран</button>
   </div>
   <p id="info"></p>
   <p style="font-size:0.85em;opacity:0.7;text-align:center">Тянуть фон — сдвинуть лес. Нажать на дерево — изменить число прослушиваний. Колесо — масштаб.</p>
@@ -39,13 +41,13 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 11</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 12</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
   <script>
     const STATS_URL = 'https://duosound.onrender.com';
-    const FW = 720, FH = 480;             // размер окна леса на экране
+    let FW = 720, FH = 480;               // размер окна леса на экране (меняется в полноэкранном режиме)
     const WORLD_W = 1400, WORLD_H = 900;  // размер всего леса
     const MAX_SEGS = 10000;               // максимум веток на одно дерево (= максимум прослушиваний)
     const PARTICLE_EVERY = 10;            // одна частица на каждые 10 прослушиваний
@@ -590,6 +592,27 @@
         savePositions();
       }
       drag = null;
+    });
+
+    // Полноэкранный режим: лес занимает весь экран
+    function setSize(w, h) {
+      FW = w; FH = h;
+      canvas.width = w;
+      canvas.height = h;
+    }
+    document.getElementById('fullscreen').addEventListener('click', () => {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else {
+        canvas.requestFullscreen().catch((e) => log('Полный экран недоступен: ' + e.message));
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      if (document.fullscreenElement === canvas) setSize(window.innerWidth, window.innerHeight);
+      else setSize(720, 480);
+    });
+    window.addEventListener('resize', () => {
+      if (document.fullscreenElement === canvas) setSize(window.innerWidth, window.innerHeight);
     });
 
     info.textContent = 'Выберите песню, чтобы увидеть её дерево';
