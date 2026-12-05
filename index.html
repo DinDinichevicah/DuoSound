@@ -42,7 +42,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 23</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 24</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -339,6 +339,39 @@
           const r = 2.5 + growth * 3;
           fx.fillStyle = `hsla(${glowH}, 100%, 85%, 0.95)`;
           fx.beginPath(); fx.arc(n.x2, n.y2 - 4, r, 0, Math.PI * 2); fx.fill();
+        }
+      }
+
+      // 4a. Волнистые лианы: одна на каждые 100 прослушиваний, свисают с веток
+      const vineCount = Math.floor(plays / 100);
+      const vr = rng(hash(name) ^ 0x2545f491);   // отдельный генератор: лианы не меняют остальное дерево
+      for (let i = 0; i < vineCount; i++) {
+        const n = order[Math.floor(vr() * order.length)];
+        const sx0 = n.x2 + (vr() - 0.5) * 6, sy0 = n.y2;
+        const len = Math.min(rC * (0.5 + vr() * 0.8), maxY - sy0 - 6);
+        if (len <= 4) continue;
+        const amp = 6 + vr() * 12, freq = 1.5 + vr() * 2.5, ph = vr() * Math.PI * 2;
+        const steps = 40;
+        fx.beginPath();
+        for (let s2 = 0; s2 <= steps; s2++) {
+          const t2 = s2 / steps;
+          const x = sx0 + Math.sin(t2 * freq * Math.PI * 2 + ph) * amp * t2;
+          const y = sy0 + t2 * len;
+          if (s2 === 0) fx.moveTo(x, y); else fx.lineTo(x, y);
+        }
+        fx.strokeStyle = `hsla(${canopyH}, 40%, 18%, 0.9)`;
+        fx.lineWidth = 1.6 + growth;
+        fx.stroke();
+        // Светящаяся жилка и редкие огоньки вдоль лианы
+        fx.strokeStyle = `hsla(${glowH}, 100%, 70%, 0.5)`;
+        fx.lineWidth = 0.8;
+        fx.stroke();
+        for (let s2 = 4; s2 <= steps; s2 += 5) {
+          const t2 = s2 / steps;
+          const x = sx0 + Math.sin(t2 * freq * Math.PI * 2 + ph) * amp * t2;
+          const y = sy0 + t2 * len;
+          fx.fillStyle = `hsla(${glowH}, 100%, 60%, 0.85)`;
+          fx.beginPath(); fx.arc(x, y, 2, 0, Math.PI * 2); fx.fill();
         }
       }
 
