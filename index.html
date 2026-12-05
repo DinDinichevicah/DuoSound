@@ -41,7 +41,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 14</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 15</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -101,7 +101,7 @@
     // wiggle — насколько извилисты ветки, gradSpan — радужный переход цвета по кроне, glow — светящиеся точки
     const SPECIES = [
       { name: 'дуб',      hueFrom: 15,  hueTo: 140, spread: 0.55, shrink: 0.80, trunk: 1.0, leaf: 'round',   leafScale: 1.0, wiggle: 0.05, gradSpan: 0,   glow: 0,    bark: ['#3b2a1e', '#5a4130', '#7a5a40'] },
-      { name: 'береза',   hueFrom: 70,  hueTo: 110, spread: 0.25, shrink: 0.78, trunk: 1.3, leaf: 'round',   leafScale: 0.6, wiggle: 0.05, gradSpan: 0,   glow: 0,    bark: ['#8a8070', '#c8c0b0', '#e8e0d0'] },
+      { name: 'береза',   hueFrom: 70,  hueTo: 110, spread: 0.25, shrink: 0.78, trunk: 1.3, leaf: 'round',   leafScale: 1.0, wiggle: 0.05, gradSpan: 0,   glow: 0,    bark: ['#8a8070', '#c8c0b0', '#e8e0d0'] },
       { name: 'ива',      hueFrom: 85,  hueTo: 130, spread: 0.50, shrink: 0.82, trunk: 0.9, leaf: 'strand',  leafScale: 0.9, wiggle: 0.08, gradSpan: 0,   glow: 0,    bark: ['#3b2a1e', '#5a4130', '#7a5a40'] },
       { name: 'ель',      hueFrom: 125, hueTo: 160, spread: 0.35, shrink: 0.76, trunk: 1.4, leaf: 'cone',    leafScale: 0.9, wiggle: 0.03, gradSpan: 0,   glow: 0,    bark: ['#2e2218', '#44321f', '#5e4530'] },
       { name: 'сакура',   hueFrom: 310, hueTo: 350, spread: 0.50, shrink: 0.80, trunk: 0.9, leaf: 'round',   leafScale: 0.9, wiggle: 0.10, gradSpan: 0,   glow: 0,    bark: ['#3b2a2a', '#5a3f3f', '#7a5a58'] },
@@ -178,6 +178,21 @@
               tg.fillRect(x, y, 1, 1);
             }
           }
+        // Свечение: размытая копия поверх, складывается светом (только у магических деревьев)
+        if (sp.gradSpan) {
+          const gc = document.createElement('canvas');
+          gc.width = GW;
+          gc.height = GH;
+          const gx = gc.getContext('2d');
+          gx.filter = 'blur(3px)';
+          gx.drawImage(img, 0, 0);
+          gx.filter = 'none';
+          tg.globalCompositeOperation = 'lighter';
+          tg.globalAlpha = 0.45;
+          tg.drawImage(gc, 0, 0);
+          tg.globalAlpha = 1;
+          tg.globalCompositeOperation = 'source-over';
+        }
         return { name, plays, hue, img, crown, tw: GW, th: GH, lcx: LCX, lbase: LBASE, x: 0, y: 0, particles: [] };
       }
 
@@ -248,7 +263,8 @@
             if (d > R * R) continue;
             if (d > R * R * 0.6 && (dx + dy) % 2 !== 0) continue;
             const lit = (-dx - dy) / (2 * R);
-            const c = lit > 0.25 ? 2 : lit > -0.25 ? 1 : 0;
+            let c = lit > 0.25 ? 2 : lit > -0.25 ? 1 : 0;
+            if (d > R * R * 0.85) c = 0; // тёмный контур по краю кластера
             const roll = next();
             if (roll < sp.glow) put(cx + dx, cy + dy, pal.glow);
             else if (c === 2 && roll > 0.94) put(cx + dx, cy + dy, pal.bright);
@@ -266,9 +282,15 @@
       } else {
         // Листва мельче при большом числе веток, чтобы ветки были видны
         const leafR = Math.max(1.5, Math.min(6, Math.sqrt(drawN) / 30 + 1.5)) * sp.leafScale;
+        // На каждом конце ветки — несколько кластеров листвы, чтобы крона была объёмной
         for (const node of tips) {
-          const R = Math.max(1, Math.round(leafR * (0.6 + next() * 0.8)));
-          leafShape(sp.leaf, node.x2, node.y2, R, palette(node.y2));
+          const subs = 2 + Math.floor(next() * 3);
+          for (let s = 0; s < subs; s++) {
+            const ox = (next() - 0.5) * leafR * 2.2;
+            const oy = (next() - 0.5) * leafR * 1.6;
+            const R = Math.max(1, Math.round(leafR * (0.55 + next() * 0.6)));
+            leafShape(sp.leaf, node.x2 + ox, node.y2 + oy, R, palette(node.y2 + oy));
+          }
         }
       }
 
