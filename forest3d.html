@@ -97,6 +97,7 @@ function rng(seed) {
 }
 
 const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.85 });
+const LEAF_MAT = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }); // листва светится
 
 // ================= ПОСТРОЕНИЕ ДЕРЕВА =================
 function buildTree(name, plays, mood) {
@@ -110,21 +111,22 @@ function buildTree(name, plays, mood) {
   const trunkColor = new THREE.Color(M.trunk);
   const lianaColor = new THREE.Color(0x2e7d32);
 
-  const pos = [], col = [];
-  const tri = (a, b, c, color) => {
-    pos.push(...a, ...b, ...c);
-    for (let k = 0; k < 3; k++) col.push(color.r, color.g, color.b);
+  const W = { pos: [], col: [] };   // дерево
+  const LF = { pos: [], col: [] };  // листва (светящиеся облачка)
+  const tri = (a, b, c, color, T = W) => {
+    T.pos.push(...a, ...b, ...c);
+    for (let k = 0; k < 3; k++) T.col.push(color.r, color.g, color.b);
   };
   // «шип»: три полигона от кольца у основания к точке
-  const spike = (base, tip, rad, color) => {
+  const spike = (base, tip, rad, color, T = W) => {
     const ring = [0, 1, 2].map(k => {
       const a = k / 3 * Math.PI * 2;
       return [base[0] + Math.cos(a) * rad, base[1], base[2] + Math.sin(a) * rad];
     });
-    tri(ring[0], ring[1], tip, color);
-    tri(ring[1], ring[2], tip, color);
-    tri(ring[2], ring[0], tip, color);
-    tri(ring[0], ring[2], ring[1], color); // основание: ветка объёмная
+    tri(ring[0], ring[1], tip, color, T);
+    tri(ring[1], ring[2], tip, color, T);
+    tri(ring[2], ring[0], tip, color, T);
+    tri(ring[0], ring[2], ring[1], color, T); // основание: ветка объёмная
   };
 
   const H = (sp.h[0] + r() * (sp.h[1] - sp.h[0])) * (1 + 0.1 * Math.log10(1 + plays));
@@ -141,6 +143,16 @@ function buildTree(name, plays, mood) {
           [ox, h, oz], trunkColor);
     }
   }
+  const blob = (cx, cy, cz, rad, color) => {
+    const V = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].map(([x, y, z]) => {
+      const k = rad * (0.75 + 0.5 * r());
+      return [cx + x * k, cy + y * k * 0.7, cz + z * k];
+    });
+    for (const [p, q, w] of [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 4, 2], [1, 3, 4], [1, 5, 3], [1, 2, 5]]) {
+      tri(V[p], V[q], V[w], color, LF);
+    }
+  };
+
   // корни: толще с ростом; у баньяна их больше
   const nRoots = sp.roots ? 6 : 3;
   const rootLen = (0.3 + 0.05 * Math.log10(1 + plays)) * (sp.roots ? 2 : 1);
@@ -149,23 +161,39 @@ function buildTree(name, plays, mood) {
     spike([Math.cos(a) * trunkR, 0, Math.sin(a) * trunkR], [Math.cos(a) * (trunkR + rootLen), -rootLen * 0.5, Math.sin(a) * (trunkR + rootLen)], trunkR * 0.5, trunkColor);
   }
 
-  // ветки: одна на каждое прослушивание, но не больше 1000
+  // крона: толстые сучья, от них отходят ветки (их число = прослушиваниям, не больше 1000)
+  const CROWN = 2 + Math.min(plays, 1000) / 200;
+  const limbs = [];
+  const nLimbs = 3 + Math.floor(r() * 3);
+  for (let k = 0; k < nLimbs; k++) {
+    const a = k / nLimbs * Math.PI * 2 + r() * 0.6;
+    const base = [Math.cos(a) * trunkR * 0.3, H * 0.45, Math.sin(a) * trunkR * 0.3];
+    const tip = [Math.cos(a) * CROWN * 0.7, H * (0.85 + r() * 0.2), Math.sin(a) * CROWN * 0.7];
+    limbs.push({ base, tip });
+    spike(base, tip, trunkR * (0.55 - 0.1 * k / nLimbs), trunkColor);
+  }
   const tips = [];
   const nB = Math.min(plays, MAX_BRANCHES);
   for (let i = 0; i < nB; i++) {
-    const t = i / Math.max(1, nB - 1);
-    const y0 = H * (sp.palm ? 0.85 + 0.15 * t : 0.35 + 0.6 * t);
-    const ang = r() * Math.PI * 2 + i * 2.39996 + (sp.twist ? i * 0.3 : 0);
-    const reach = spread * (0.5 + r() * 0.5);
-    const L = (0.5 + r() * 0.35) * (1.0 + 0.3 * (1 - t)) * (0.6 + 0.4 * Math.min(1, plays / 200)) * (sp.crystal ? 1.6 : 1); // короче ветки
-    const x0 = Math.cos(ang) * trunkR * 0.3, z0 = Math.sin(ang) * trunkR * 0.3;
-    const dy = 0.4 + r() * 0.6 - droop * t;
-    let wx = 0, wz = 0;
-    if (M.winding) { wx = Math.sin(i * 1.7) * 0.5; wz = Math.cos(i * 2.3) * 0.5; }
-    const tip = [x0 + Math.cos(ang) * reach * L + wx, y0 + dy * L, z0 + Math.sin(ang) * reach * L + wz];
-    const br = trunkR * (0.5 - 0.25 * t) + 0.06;
-    spike([x0, y0, z0], tip, br, leafColors[i % leafColors.length]);
+    const limb = limbs[i % limbs.length];
+    const t = r();
+    const b = [0, 1, 2].map(j => limb.base[j] + (limb.tip[j] - limb.base[j]) * t);
+    const ang = r() * Math.PI * 2;
+    const len = (0.4 + r() * 0.5) * (1.1 - 0.4 * t) * (0.7 + 0.3 * Math.min(1, plays / 200)) * (sp.crystal ? 1.6 : 1);
+    const dir = [Math.cos(ang) * spread, 0.3 + r() * 0.7 - droop * t, Math.sin(ang) * spread];
+    const dl = Math.hypot(dir[0], dir[1], dir[2]);
+    const tip = [0, 1, 2].map(j => b[j] + dir[j] / dl * len);
+    if (M.winding) { tip[0] += Math.sin(i * 1.7) * 0.4; tip[2] += Math.cos(i * 2.3) * 0.4; }
+    spike(b, tip, trunkR * (0.3 - 0.15 * t) + 0.04, trunkColor);
     tips.push(tip);
+  }
+
+  // листва: облачка по форме купола, светятся цветом настроения
+  const nBlobs = Math.min(60, 6 + Math.floor(plays / 20));
+  for (let i = 0; i < nBlobs; i++) {
+    const a = r() * Math.PI * 2, d = CROWN * (0.3 + 0.7 * r());
+    const cy = H * 0.9 + (r() - 0.3) * CROWN * 0.6;
+    blob(Math.cos(a) * d, cy, Math.sin(a) * d, 0.5 + r() * CROWN * 0.3, leafColors[i % leafColors.length]);
   }
 
   // лианы: одна на каждые 10 прослушиваний, свисают с веток
@@ -177,12 +205,16 @@ function buildTree(name, plays, mood) {
   }
 
   const geom = new THREE.BufferGeometry();
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geom.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(W.pos, 3));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(W.col, 3));
   geom.computeVertexNormals();
+  const leafGeom = new THREE.BufferGeometry();
+  leafGeom.setAttribute('position', new THREE.Float32BufferAttribute(LF.pos, 3));
+  leafGeom.setAttribute('color', new THREE.Float32BufferAttribute(LF.col, 3));
 
   const group = new THREE.Group();
   group.add(new THREE.Mesh(geom, MAT));
+  group.add(new THREE.Mesh(leafGeom, LEAF_MAT));
 
   // частицы (до 1000) или светлячки (после 1000, по одному на 10, максимум 500)
   const crownR = radiusOf(plays);
