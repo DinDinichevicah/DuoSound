@@ -43,7 +43,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 32</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 33</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -163,7 +163,7 @@
       const accentH = pick(fam.accent);
       const barkH = 15 + next() * 30;
       const P = SPECIES[Math.floor(next() * SPECIES.length)];
-      const petalH = 320 + next() * 30;
+      const petalH = 335 + next() * 25;
       const pulse = 600 + next() * 900;
 
       // Семечко: холмик у земли
@@ -384,7 +384,7 @@
             const lit = Math.max(0, Math.min(1, (cyC - y) / (rC * 1.2)));
             const roll = next();
             let col;
-            if (P.leaf === 'petal') col = `hsla(${petalH}, 60%, ${52 + lit * 14}%, 0.6)`;
+            if (P.leaf === 'petal') col = `hsla(${petalH + (next() - 0.5) * 30}, 65%, ${45 + next() * 20 + lit * 12}%, 0.6)`;
             else if (roll < 0.12 + P.tipGlow * 0.3) col = `hsla(${glowH}, 100%, ${55 + lit * 25}%, 0.95)`;
             else if (roll < 0.22) col = `hsla(${accentH}, 80%, ${50 + lit * 15}%, 0.9)`;
             else col = `hsla(${canopyH}, ${35 + next() * 25}%, ${12 + lit * 18 + next() * 6}%, 0.95)`;
@@ -571,21 +571,23 @@
       const list = [...trees.values()].sort((a, b) => radiusOf(b) - radiusOf(a));
       if (!list.length) return;
       const cx = WORLD_W / 2, cy = WORLD_H / 2;
+      // Примерный радиус рощи: плотно упакованные деревья занимают круг такого размера
+      const R0 = Math.sqrt(list.reduce((sum, t) => sum + radiusOf(t) ** 2, 0)) * 1.2;
       const placed = [];
       for (const t of list) {
-        const rnd = rng(hash(t.name + '|layout'));
-        let done = false;
-        for (let attempt = 0; attempt < 2000 && !done; attempt++) {
-          if (placed.length === 0) { t.x = cx; t.y = cy; done = true; break; }
-          // Радиус растёт с попытками: сначала пробуем center, потом всё дальше
-          const spread = 30 + attempt * 1.5;
-          const dist = spread * Math.pow(rnd(), 0.8);
-          // Чаще нижняя половина (ближе к зрителю), поэтому мелкие деревья стоят перед крупными
-          const angle = rnd() < 0.7 ? Math.PI * (0.05 + rnd() * 0.9) : rnd() * Math.PI * 2;
-          const x = cx + Math.cos(angle) * dist * 1.1;
-          const y = cy + Math.sin(angle) * dist * 0.75;
-          const clash = placed.some((o) => Math.hypot(o.x - x, o.y - y) < (radiusOf(o) + radiusOf(t)) * 0.75);
-          if (!clash) { t.x = x; t.y = y; done = true; }
+        if (placed.length === 0) {
+          t.x = cx; t.y = cy;
+        } else {
+          const rnd = rng(hash(t.name + '|layout'));
+          for (let attempt = 0; attempt < 3000; attempt++) {
+            const R = R0 * (1 + attempt / 300);      // если места мало, круг расширяется
+            const dist = R * Math.sqrt(rnd());        // равномерно по площади: роща заполняется ровно
+            const angle = rnd() * Math.PI * 2;
+            const x = cx + Math.cos(angle) * dist * 1.1;
+            const y = cy + Math.sin(angle) * dist * 0.8;
+            const clash = placed.some((o) => Math.hypot(o.x - x, o.y - y) < (radiusOf(o) + radiusOf(t)) * 0.85);
+            if (!clash) { t.x = x; t.y = y; break; }
+          }
         }
         placed.push(t);
         savedPos[t.name] = [t.x, t.y];
