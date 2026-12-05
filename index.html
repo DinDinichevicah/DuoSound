@@ -12,7 +12,7 @@
     #list { list-style: none; padding: 0; margin: 0; }
     #list li { padding: 10px; border-bottom: 1px solid #3a2e25; cursor: pointer; }
     #list li.active { color: #ffb86b; font-weight: bold; }
-    #forest { display: block; width: 100%; max-width: 720px; height: auto; margin: 12px auto; border-radius: 12px; background: linear-gradient(#1d3a31, #16261f); }
+    #forest { display: block; width: 100%; max-width: 720px; height: auto; margin: 12px auto; border-radius: 12px; background: linear-gradient(#1d3a31, #16261f); image-rendering: pixelated; }
     #info { text-align: center; font-size: 0.9em; opacity: 0.8; }
   </style>
 </head>
@@ -30,16 +30,17 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 8</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 9</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
   <script>
     const STATS_URL = 'https://duosound.onrender.com';
-    const FW = 720, FH = 480;     // размер всего леса
-    const TW = 170, TH = 200;     // размер картинки одного дерева
-    const LCX = 85, LBASE = 185;  // центр и основание ствола внутри картинки дерева
-    const MAX_PARTICLES = 30;     // частиц на одно дерево (больше — тормозит на телефоне)
+    const FW = 720, FH = 480;           // размер всего леса
+    const GW = 96, GH = 120, CELL = 2;  // сетка одного дерева: клетки по 2 px
+    const TW = GW * CELL, TH = GH * CELL;
+    const LCX = (GW / 2) * CELL;        // центр ствола внутри картинки дерева
+    const LBASE = (GH - 10) * CELL;     // уровень земли внутри картинки дерева
 
     const picker = document.getElementById('picker');
     const player = document.getElementById('player');
@@ -83,7 +84,7 @@
       };
     }
 
-    // Строит дерево песни: форма и цвет из названия, рост и детали из числа прослушиваний
+    // Строит пиксельное дерево песни: форма и цвет из названия, рост и детали из числа прослушиваний
     function buildTree(name, plays) {
       const r = rng(hash(name));
       const rnd = Array.from({ length: 512 }, () => r());
@@ -91,62 +92,102 @@
       const next = () => rnd[k++ % rnd.length];
 
       const hue = Math.floor(next() * 360);
-      const leafHue = (hue + 40 + next() * 80) % 360;
-      const barkHue = 18 + next() * 16;
-      const spread = 0.3 + next() * 0.35;
-      const shrink = 0.68 + next() * 0.1;
-      const lean = (next() - 0.5) * 0.3;
+      const spread = 0.3 + next() * 0.25;
+      const shrink = 0.66 + next() * 0.06;
+      const lean = (next() - 0.5) * 0.2;
 
-      const growth = Math.min(1, Math.log10(plays + 1) / 2.7); // 0 — саженец, 1 — большое дерево
-      const depth = 3 + Math.round(growth * 6);                 // уровней веток: от 3 до 9
-      const trunk = 14 + growth * 34;
-      const baseW = 3 + growth * 4;
+      const growth = Math.min(1, Math.log10(plays + 1) / 3); // 0 — саженец, 1 — огромное дерево
+      const depth = 3 + Math.round(growth * 6);              // уровней веток: от 3 до 9
+      const trunk = 12 + growth * 14;
+      const barkW = 1 + growth * 3;
+      const leafR = 3 + growth * 6;                          // размер крон в клетках
 
+      const barkCols = ['#3b2a1e', '#5a4130', '#7a5a40'];
+      const leafCols = [
+        `hsl(${hue} 50% 20%)`,   // тень
+        `hsl(${hue} 55% 34%)`,   // середина
+        `hsl(${hue} 60% 50%)`,   // свет
+      ];
+      const highlight = `hsl(${hue} 80% 74%)`;
+
+      const grid = new Array(GW * GH).fill(null);
+      function put(x, y, c) {
+        x = Math.round(x); y = Math.round(y);
+        if (x >= 0 && x < GW && y >= 0 && y < GH) grid[y * GW + x] = c;
+      }
+      function stamp(x, y, w, c) {
+        const rr = Math.floor(w / 2);
+        for (let dy = -rr; dy <= rr; dy++)
+          for (let dx = -rr; dx <= rr; dx++)
+            if (dx * dx + dy * dy <= rr * rr + rr) put(x + dx, y + dy, c);
+      }
+
+      const tips = [];
+      function limb(x, y, angle, len, w, level) {
+        const x2 = x + Math.sin(angle) * len;
+        const y2 = y - Math.cos(angle) * len;
+        const steps = Math.max(1, Math.round(len));
+        const c = w > 3 ? barkCols[0] : w > 1.5 ? barkCols[1] : barkCols[2];
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          stamp(x + (x2 - x) * t, y + (y2 - y) * t, w, c);
+        }
+        if (growth > 0.3 && level >= 2 && level < depth) tips.push([x2, y2]);
+        if (level >= depth) { tips.push([x2, y2]); return; }
+        for (const side of [-1, 1]) {
+          limb(x2, y2, angle + side * spread * (0.8 + next() * 0.4),
+               len * shrink * (0.9 + next() * 0.2), Math.max(1, w * 0.7), level + 1);
+        }
+      }
+      limb(GW / 2, GH - 10, lean, trunk, barkW, 0);
+
+      // Пиксельная крона: круглое пятно с тенью слева-снизу, светом сверху-справа и рваным краем
+      function blob(cx, cy, R) {
+        for (let dy = -R; dy <= R; dy++)
+          for (let dx = -R; dx <= R; dx++) {
+            const d = dx * dx + dy * dy;
+            if (d > R * R) continue;
+            if (d > R * R * 0.6 && (dx + dy) % 2 !== 0) continue;
+            const lit = (-dx - dy) / (2 * R);
+            let c = lit > 0.25 ? 2 : lit > -0.25 ? 1 : 0;
+            if (c === 2 && next() > 0.94) c = 3;
+            put(cx + dx, cy + dy, c === 3 ? highlight : leafCols[c]);
+          }
+      }
+      for (const [x, y] of tips) {
+        const R = Math.max(2, Math.round(leafR * (0.6 + next() * 0.5)));
+        blob(x, y, R);
+      }
+
+      // Область кроны — там летают частицы
+      const xs = tips.map((p) => p[0]), ys = tips.map((p) => p[1]);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const crown = {
+        x: ((minX + maxX) / 2) * CELL,
+        y: ((minY + maxY) / 2) * CELL,
+        r: ((maxX - minX) / 2 + leafR) * CELL,
+      };
+
+      // Рисуем сетку в картинку дерева
       const img = document.createElement('canvas');
       img.width = TW;
       img.height = TH;
       const tg = img.getContext('2d');
-      tg.fillStyle = 'rgba(20, 40, 30, 0.5)';
+      tg.fillStyle = 'rgba(10, 25, 18, 0.55)';
       tg.beginPath();
-      tg.ellipse(LCX, LBASE + 3, 40, 6, 0, 0, Math.PI * 2);
+      tg.ellipse(LCX, LBASE + 2, 34, 5, 0, 0, Math.PI * 2);
       tg.fill();
-
-      const leaves = [];
-      function branch(x, y, angle, len, width, level) {
-        const x2 = x + Math.sin(angle) * len;
-        const y2 = y - Math.cos(angle) * len;
-        tg.strokeStyle = `hsl(${barkHue} 35% ${20 + level * 3}%)`;
-        tg.lineWidth = Math.max(1, width);
-        tg.lineCap = 'round';
-        tg.beginPath();
-        tg.moveTo(x, y);
-        tg.lineTo(x2, y2);
-        tg.stroke();
-        if (level >= depth) {
-          leaves.push([x2, y2, 5 + growth * 4]);
-          return;
+      for (let y = 0; y < GH; y++)
+        for (let x = 0; x < GW; x++) {
+          const c = grid[y * GW + x];
+          if (c) {
+            tg.fillStyle = c;
+            tg.fillRect(x * CELL, y * CELL, CELL, CELL);
+          }
         }
-        if (growth > 0.3 && level >= 2) leaves.push([x2, y2, 3 + growth * 2]);
-        for (const side of [-1, 1]) {
-          const a = angle + side * spread * (0.8 + next() * 0.4);
-          branch(x2, y2, a, len * shrink * (0.9 + next() * 0.2), width * 0.72, level + 1);
-        }
-      }
-      branch(LCX, LBASE, lean, trunk, baseW, 0);
 
-      for (const [x, y, rad] of leaves) {
-        tg.fillStyle = `hsl(${leafHue} 55% ${38 + next() * 16}%)`;
-        tg.beginPath();
-        tg.arc(x, y, rad, 0, Math.PI * 2);
-        tg.fill();
-      }
-
-      // Крона — область, где летают частицы
-      const ys = leaves.map((l) => l[1]);
-      const top = Math.min(...ys), bottom = Math.max(...ys);
-      const crown = { x: LCX, y: (top + bottom) / 2, r: (bottom - top) / 2 + 12 };
-
-      return { name, plays, hue: leafHue, img, crown, x: 0, y: 0, particles: [] };
+      return { name, plays, hue, img, crown, x: 0, y: 0, particles: [] };
     }
 
     function spawn(t, p) {
@@ -160,7 +201,7 @@
       p.h = t.hue + (Math.random() - 0.5) * 40;
     }
 
-    // Частиц столько же, сколько прослушиваний (не больше MAX_PARTICLES)
+    // Частиц столько же, сколько прослушиваний
     function setParticleCount(t, n) {
       while (t.particles.length < n) {
         const p = {};
@@ -180,12 +221,13 @@
       t.x = 40 + (h % 640);
       t.y = 170 + ((h >>> 10) % 290);
       if (old) t.particles = old.particles;
-      setParticleCount(t, Math.min(MAX_PARTICLES, plays));
+      setParticleCount(t, plays);
       trees.set(name, t);
       return t;
     }
 
     function frame(t) {
+      g.imageSmoothingEnabled = false;
       g.clearRect(0, 0, FW, FH);
       if (trees.size === 0) {
         g.fillStyle = '#e8f2ea';
