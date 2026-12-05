@@ -41,7 +41,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 15</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 16</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -70,7 +70,7 @@
     const trees = new Map();     // песня → дерево
     let savedPos = {};           // сохранённые места деревьев (по названию)
     try { savedPos = JSON.parse(localStorage.getItem('duoPos') || '{}'); } catch (e) { savedPos = {}; }
-    const cam = { x: WORLD_W / 2, y: WORLD_H / 2, z: 0.7 };
+    const cam = { x: WORLD_W / 2, y: WORLD_H / 2, z: 0.6 };
 
     function log(text) {
       const time = new Date().toLocaleTimeString('ru-RU');
@@ -97,211 +97,174 @@
       };
     }
 
-    // Виды деревьев: у каждого своя форма ветвей, листвы и цвета.
-    // wiggle — насколько извилисты ветки, gradSpan — радужный переход цвета по кроне, glow — светящиеся точки
-    const SPECIES = [
-      { name: 'дуб',      hueFrom: 15,  hueTo: 140, spread: 0.55, shrink: 0.80, trunk: 1.0, leaf: 'round',   leafScale: 1.0, wiggle: 0.05, gradSpan: 0,   glow: 0,    bark: ['#3b2a1e', '#5a4130', '#7a5a40'] },
-      { name: 'береза',   hueFrom: 70,  hueTo: 110, spread: 0.25, shrink: 0.78, trunk: 1.3, leaf: 'round',   leafScale: 1.0, wiggle: 0.05, gradSpan: 0,   glow: 0,    bark: ['#8a8070', '#c8c0b0', '#e8e0d0'] },
-      { name: 'ива',      hueFrom: 85,  hueTo: 130, spread: 0.50, shrink: 0.82, trunk: 0.9, leaf: 'strand',  leafScale: 0.9, wiggle: 0.08, gradSpan: 0,   glow: 0,    bark: ['#3b2a1e', '#5a4130', '#7a5a40'] },
-      { name: 'ель',      hueFrom: 125, hueTo: 160, spread: 0.35, shrink: 0.76, trunk: 1.4, leaf: 'cone',    leafScale: 0.9, wiggle: 0.03, gradSpan: 0,   glow: 0,    bark: ['#2e2218', '#44321f', '#5e4530'] },
-      { name: 'сакура',   hueFrom: 310, hueTo: 350, spread: 0.50, shrink: 0.80, trunk: 0.9, leaf: 'round',   leafScale: 0.9, wiggle: 0.10, gradSpan: 0,   glow: 0,    bark: ['#3b2a2a', '#5a3f3f', '#7a5a58'] },
-      { name: 'кристалл', hueFrom: 190, hueTo: 290, spread: 0.45, shrink: 0.82, trunk: 1.1, leaf: 'diamond', leafScale: 1.1, wiggle: 0.10, gradSpan: 0,   glow: 0.05, bark: ['#2a2038', '#41325a', '#5a4a7a'] },
-      { name: 'магия',    hueFrom: 180, hueTo: 320, spread: 0.60, shrink: 0.85, trunk: 1.2, leaf: 'round',   leafScale: 1.0, wiggle: 0.35, gradSpan: 200, glow: 0.12, bark: ['#2a2a4a', '#3e3a6a', '#5a5a8a'] },
-    ];
-
-    // Строит дерево песни. Каждое прослушивание добавляет одну ветку (по очереди, в ширину),
-    // поэтому дерево растёт без предела. 0 — семечко, 1 — росточек с цветком.
+    // Строит магическое дерево песни. Каждое прослушивание добавляет одну ветку:
+    // ветки изогнутые, сужаются к концам, на концах — листва со свечением.
+    // 0 — семечко, 1 — росточек с цветком, 1000 — огромное дерево, дальше — ещё больше.
     function buildTree(name, plays) {
-      const growth = Math.log10(plays + 1) / 4;             // 10000 прослушиваний ≈ 1, больше — ещё больше
-      const GW = Math.min(900, Math.round(240 + 300 * growth));
-      const GH = Math.round(GW * 1.2);
-      const LCX = GW / 2;
-      const LBASE = GH - 8;
+      const growth = Math.log10(plays + 1) / 3;  // 1000 прослушиваний ≈ 1
+      const H = Math.round(Math.min(1400, 260 + 620 * growth));
+      const W = Math.round(H * 0.95);
+      const CX = W / 2, BASE = H - 16;
 
       const r = rng(hash(name));
       const rnd = Array.from({ length: 512 }, () => r());
       let k = 0;
       const next = () => rnd[k++ % rnd.length];
 
-      const sp = SPECIES[Math.floor(next() * SPECIES.length)];
-      const hue = Math.floor(sp.hueFrom + next() * (sp.hueTo - sp.hueFrom));
-      const spread = sp.spread * (0.8 + next() * 0.4);
-      const shrink = sp.shrink + (next() - 0.5) * 0.04;
-      const lean = (next() - 0.5) * 0.25;
-      const flowerHue = (hue + 150 + next() * 60) % 360;
+      // Палитра: тёмная крона (синяя или фиолетовая), свечение — тёплое или розовое
+      const warm = next() < 0.6;
+      const canopyH = 225 + next() * 80;
+      const glowH = warm ? 22 + next() * 40 : 290 + next() * 50;
+      const accentH = warm ? (glowH + 300) % 360 : (glowH + 40) % 360;
+      const barkH = warm ? 25 : 275;
+      const spread = 0.35 + next() * 0.35;     // ширина кроны
+      const shrink = 0.7 + next() * 0.08;      // насколько ветки короче с каждым уровнем
+      const lean = (next() - 0.5) * 0.2;
+      const W0 = (4 + 24 * growth) * (0.85 + next() * 0.3); // толщина ствола
 
-      const trunkLen = (6 + growth * 60) * sp.trunk;
-      const rootW = 1 + growth * 4.5;
+      const tg0 = document.createElement('canvas');
+      tg0.width = W; tg0.height = H;
+      const img = tg0;
+      const tg = img.getContext('2d');
+      tg.lineCap = 'round';
 
-      const highlight = sp.name === 'сакура' ? '#ffd6e8' : sp.leaf === 'diamond' ? '#e8fbff' : `hsl(${hue} 80% 74%)`;
-      const flowerPal = {
-        cols: [`hsl(${flowerHue} 70% 45%)`, `hsl(${flowerHue} 80% 62%)`, `hsl(${flowerHue} 90% 80%)`],
-        bright: '#fff6d8',
-        glow: '#fff6d8',
-      };
-
-      // Цвета листвы для точки кроны; у «магии» цвет плавно меняется от корней к верхушке
-      function palette(y) {
-        const h = hue + sp.gradSpan * (1 - y / GH);
-        return {
-          cols: [`hsl(${h} 50% 20%)`, `hsl(${h} 58% 36%)`, `hsl(${h} 70% 56%)`],
-          bright: sp.gradSpan ? `hsl(${h} 100% 85%)` : highlight,
-          glow: `hsl(${h} 100% 80%)`,
-        };
-      }
-
-      const grid = new Array(GW * GH).fill(null);
-      function put(x, y, c) {
-        x = Math.round(x); y = Math.round(y);
-        if (x >= 0 && x < GW && y >= 0 && y < GH) grid[y * GW + x] = c;
-      }
-      function stamp(x, y, w, c) {
-        const rr = w >= 3 ? Math.floor(w / 2) : 0;
-        for (let dy = -rr; dy <= rr; dy++)
-          for (let dx = -rr; dx <= rr; dx++)
-            if (dx * dx + dy * dy <= rr * rr + rr) put(x + dx, y + dy, c);
-      }
-      function finish(crown) {
-        const img = document.createElement('canvas');
-        img.width = GW;
-        img.height = GH;
-        const tg = img.getContext('2d');
-        tg.fillStyle = 'rgba(10, 25, 18, 0.55)';
-        tg.beginPath();
-        tg.ellipse(LCX, LBASE + 2, 34 * GW / 240, 4, 0, 0, Math.PI * 2);
-        tg.fill();
-        for (let y = 0; y < GH; y++)
-          for (let x = 0; x < GW; x++) {
-            const c = grid[y * GW + x];
-            if (c) {
-              tg.fillStyle = c;
-              tg.fillRect(x, y, 1, 1);
-            }
-          }
-        // Свечение: размытая копия поверх, складывается светом (только у магических деревьев)
-        if (sp.gradSpan) {
-          const gc = document.createElement('canvas');
-          gc.width = GW;
-          gc.height = GH;
-          const gx = gc.getContext('2d');
-          gx.filter = 'blur(3px)';
-          gx.drawImage(img, 0, 0);
-          gx.filter = 'none';
-          tg.globalCompositeOperation = 'lighter';
-          tg.globalAlpha = 0.45;
-          tg.drawImage(gc, 0, 0);
-          tg.globalAlpha = 1;
-          tg.globalCompositeOperation = 'source-over';
-        }
-        return { name, plays, hue, img, crown, tw: GW, th: GH, lcx: LCX, lbase: LBASE, x: 0, y: 0, particles: [] };
-      }
-
-      // Семечко: маленький холмик у земли
+      // Семечко: холмик у земли
       if (plays === 0) {
-        for (let dx = -2; dx <= 2; dx++) put(LCX + dx, LBASE, '#5a4130');
-        return finish({ x: LCX, y: LBASE, r: 2 });
+        tg.fillStyle = 'hsl(30 30% 25%)';
+        tg.beginPath(); tg.ellipse(CX, BASE, 10, 4, 0, 0, Math.PI * 2); tg.fill();
+        return { name, plays, hue: glowH, img, crown: { x: CX, y: BASE, r: 6 }, foot: 6, tw: W, th: H, lcx: CX, lbase: BASE, x: 0, y: 0, particles: [] };
       }
 
       // Ветки в порядке появления: узел i имеет детей 2i+1 и 2i+2
+      const want = Math.max(1, plays);
       const order = [];
-      const queue = [{ x: LCX, y: LBASE, angle: lean, len: trunkLen, w: rootW }];
+      const queue = [{ x: CX, y: BASE, a: lean, len: H * 0.3, w: W0, level: 0 }];
       let qi = 0;
-      while (order.length < plays && qi < queue.length) {
-        const node = queue[qi++];
-        node.x2 = node.x + Math.sin(node.angle) * node.len;
-        node.y2 = node.y - Math.cos(node.angle) * node.len;
-        order.push(node);
+      while (order.length < want && qi < queue.length) {
+        const n = queue[qi++];
+        n.x2 = n.x + Math.sin(n.a) * n.len;
+        n.y2 = n.y - Math.cos(n.a) * n.len;
+        const bend = (next() - 0.5) * n.len * 0.3;     // изгиб ветки
+        n.cx = (n.x + n.x2) / 2 - Math.cos(n.a) * bend;
+        n.cy = (n.y + n.y2) / 2 - Math.sin(n.a) * bend;
+        order.push(n);
         for (const side of [-1, 1]) {
           queue.push({
-            x: node.x2, y: node.y2,
-            angle: node.angle + side * spread * (0.8 + next() * 0.4) + (next() - 0.5) * sp.wiggle,
-            len: node.len * shrink * (0.9 + next() * 0.2),
-            w: Math.max(0.5, node.w * 0.72),
+            x: n.x2, y: n.y2,
+            a: n.a + side * spread * (0.7 + next() * 0.6) + (next() - 0.5) * 0.3,
+            len: n.len * shrink * (0.85 + next() * 0.3),
+            w: Math.max(0.6, n.w * 0.7),
+            level: n.level + 1,
           });
         }
       }
-
       const drawN = order.length;
-      for (let i = 0; i < drawN; i++) {
-        const node = order[i];
-        const c = node.w > 3 ? sp.bark[0] : node.w > 1.5 ? sp.bark[1] : sp.bark[2];
-        const steps = Math.max(1, Math.round(Math.hypot(node.x2 - node.x, node.y2 - node.y)));
-        for (let s = 0; s <= steps; s++) {
-          const t = s / steps;
-          stamp(node.x + (node.x2 - node.x) * t, node.y + (node.y2 - node.y) * t, node.w, c);
-        }
-      }
-
-      // Листва по форме вида: круглая, конус (ель), пряди (ива), ромб (кристалл)
-      function leafShape(shape, cx, cy, R, pal) {
-        if (shape === 'cone') {
-          const h = R * 2 + 1;
-          for (let dy = 0; dy <= h; dy++) {
-            const half = Math.round((h - dy) / 2);
-            for (let dx = -half; dx <= half; dx++) put(cx + dx, cy + dy, dx < 0 ? pal.cols[2] : pal.cols[1]);
-          }
-          return;
-        }
-        if (shape === 'strand') {
-          const L = R * 3 + Math.floor(next() * R * 4);
-          for (let i = 0; i <= L; i++) put(cx, cy + i, pal.cols[1]);
-          for (let dy = -1; dy <= 1; dy++)
-            for (let dx = -1; dx <= 1; dx++) put(cx + dx, cy + dy, pal.cols[2]);
-          return;
-        }
-        if (shape === 'diamond') {
-          for (let dy = -R; dy <= R; dy++)
-            for (let dx = -R; dx <= R; dx++)
-              if (Math.abs(dx) + Math.abs(dy) <= R) put(cx + dx, cy + dy, dx + dy < 0 ? pal.cols[2] : pal.cols[0]);
-          put(cx, cy, pal.bright);
-          return;
-        }
-        // Круглое пятно со светом сверху-справа, тенью слева-снизу и рваным краем
-        for (let dy = -R; dy <= R; dy++)
-          for (let dx = -R; dx <= R; dx++) {
-            const d = dx * dx + dy * dy;
-            if (d > R * R) continue;
-            if (d > R * R * 0.6 && (dx + dy) % 2 !== 0) continue;
-            const lit = (-dx - dy) / (2 * R);
-            let c = lit > 0.25 ? 2 : lit > -0.25 ? 1 : 0;
-            if (d > R * R * 0.85) c = 0; // тёмный контур по краю кластера
-            const roll = next();
-            if (roll < sp.glow) put(cx + dx, cy + dy, pal.glow);
-            else if (c === 2 && roll > 0.94) put(cx + dx, cy + dy, pal.bright);
-            else put(cx + dx, cy + dy, pal.cols[c]);
-          }
-      }
-
-      // Листва на концах веток, которые уже выросли
       const tips = [];
       for (let i = 0; i < drawN; i++) if (2 * i + 1 >= drawN) tips.push(order[i]);
 
+      // Центр и размер кроны по концам веток
+      let sx = 0, sy = 0;
+      for (const n of tips) { sx += n.x2; sy += n.y2; }
+      const cxC = sx / tips.length, cyC = sy / tips.length;
+      let sq = 0;
+      for (const n of tips) sq += (n.x2 - cxC) ** 2 + (n.y2 - cyC) ** 2;
+      const rC = Math.max(10, Math.sqrt(sq / tips.length) * 1.3 + 8 + growth * 30);
+
+      // 1. Ореол за деревом
+      const halo = tg.createRadialGradient(cxC, cyC, 0, cxC, cyC, rC * 2.4);
+      halo.addColorStop(0, `hsla(${glowH}, 100%, 65%, 0.45)`);
+      halo.addColorStop(0.45, `hsla(${canopyH}, 80%, 40%, 0.22)`);
+      halo.addColorStop(1, 'hsla(0, 0%, 0%, 0)');
+      tg.fillStyle = halo;
+      tg.fillRect(0, 0, W, H);
+
+      // Тень у корней
+      tg.fillStyle = 'rgba(5, 10, 20, 0.5)';
+      tg.beginPath(); tg.ellipse(CX, BASE + 2, W0 * 3 + 20, 6, 0, 0, Math.PI * 2); tg.fill();
+
+      // 2. Ветки: толстые внизу, тонкие наверху, с тёмным телом и светлой кромкой
+      for (let i = 0; i < drawN; i++) {
+        const n = order[i];
+        tg.strokeStyle = `hsl(${barkH} 25% ${n.w > 6 ? 10 : n.w > 2 ? 16 : 24}%)`;
+        tg.lineWidth = n.w;
+        tg.beginPath();
+        tg.moveTo(n.x, n.y);
+        tg.quadraticCurveTo(n.cx, n.cy, n.x2, n.y2);
+        tg.stroke();
+        if (n.w > 2.5) {
+          tg.strokeStyle = `hsla(${barkH}, 35%, 45%, 0.35)`;
+          tg.lineWidth = n.w * 0.25;
+          tg.beginPath();
+          tg.moveTo(n.x - n.w * 0.2, n.y);
+          tg.quadraticCurveTo(n.cx - n.w * 0.2, n.cy, n.x2 - n.w * 0.2, n.y2);
+          tg.stroke();
+        }
+      }
+
       if (plays === 1) {
         // Росточек: один цветок на конце стебля
-        leafShape('round', order[0].x2, order[0].y2, 2, flowerPal);
+        const fx = order[0].x2, fy = order[0].y2;
+        const fh = (glowH + 40) % 360;
+        for (let p = 0; p < 5; p++) {
+          const a = (p / 5) * Math.PI * 2;
+          tg.fillStyle = `hsl(${fh} 90% 75%)`;
+          tg.beginPath(); tg.ellipse(fx + Math.cos(a) * 4, fy + Math.sin(a) * 4, 4, 2.5, a, 0, Math.PI * 2); tg.fill();
+        }
+        tg.fillStyle = '#fff6d8';
+        tg.beginPath(); tg.arc(fx, fy, 2.5, 0, Math.PI * 2); tg.fill();
       } else {
-        // Листва мельче при большом числе веток, чтобы ветки были видны
-        const leafR = Math.max(1.5, Math.min(6, Math.sqrt(drawN) / 30 + 1.5)) * sp.leafScale;
-        // На каждом конце ветки — несколько кластеров листвы, чтобы крона была объёмной
-        for (const node of tips) {
-          const subs = 2 + Math.floor(next() * 3);
-          for (let s = 0; s < subs; s++) {
-            const ox = (next() - 0.5) * leafR * 2.2;
-            const oy = (next() - 0.5) * leafR * 1.6;
-            const R = Math.max(1, Math.round(leafR * (0.55 + next() * 0.6)));
-            leafShape(sp.leaf, node.x2 + ox, node.y2 + oy, R, palette(node.y2 + oy));
+        // 3. Листва: много мелких листьев вокруг концов веток.
+        // Тёмная крона, а тёплое свечение пробивается изнутри
+        const perTip = 8 + Math.round(growth * 14);
+        const rad = 10 + growth * 26;
+        for (const n of tips) {
+          for (let i = 0; i < perTip; i++) {
+            const a = next() * Math.PI * 2;
+            const d = Math.sqrt(next()) * rad;
+            const x = n.x2 + Math.cos(a) * d * 1.2;
+            const y = n.y2 + Math.sin(a) * d * 0.9 - 4;
+            const roll = next();
+            let col;
+            if (roll < 0.22) col = `hsla(${glowH}, 100%, ${62 + next() * 18}%, 0.95)`;
+            else if (roll < 0.3) col = `hsla(${accentH}, 90%, 60%, 0.9)`;
+            else col = `hsla(${canopyH}, ${45 + next() * 25}%, ${14 + next() * 16}%, 0.95)`;
+            const rx = (2.5 + growth * 4) * (0.7 + next() * 0.6);
+            tg.fillStyle = col;
+            tg.beginPath();
+            tg.ellipse(x, y, rx, rx * 0.55, next() * Math.PI, 0, Math.PI * 2);
+            tg.fill();
           }
         }
       }
 
-      const xs = tips.map((n) => n.x2), ys = tips.map((n) => n.y2);
-      const minX = Math.min(...xs), maxX = Math.max(...xs);
-      const minY = Math.min(...ys), maxY = Math.max(...ys);
-      return finish({
-        x: (minX + maxX) / 2,
-        y: (minY + maxY) / 2,
-        r: Math.max(3, (maxX - minX) / 2 + 4),
-      });
+      // 4. Свечение: размытая копия поверх, складывается светом
+      const gc = document.createElement('canvas');
+      gc.width = W; gc.height = H;
+      const gx = gc.getContext('2d');
+      gx.filter = `blur(${Math.round(6 + growth * 6)}px)`;
+      gx.drawImage(img, 0, 0);
+      gx.filter = 'none';
+      tg.globalCompositeOperation = 'lighter';
+      tg.globalAlpha = 0.55;
+      tg.drawImage(gc, 0, 0);
+      tg.globalAlpha = 1;
+      tg.globalCompositeOperation = 'source-over';
+
+      // 5. Искры вокруг кроны
+      const sparks = 40 + Math.round(plays / 20);
+      for (let i = 0; i < sparks; i++) {
+        const a = next() * Math.PI * 2;
+        const d = Math.sqrt(next()) * rC * 1.4;
+        tg.fillStyle = `hsla(${glowH}, 100%, 85%, ${0.6 + next() * 0.4})`;
+        tg.fillRect(cxC + Math.cos(a) * d, cyC + Math.sin(a) * d * 0.8, 2, 2);
+      }
+
+      return {
+        name, plays, hue: glowH, img,
+        crown: { x: cxC, y: cyC, r: rC },
+        foot: rC,
+        tw: W, th: H, lcx: CX, lbase: BASE, x: 0, y: 0, particles: [],
+      };
     }
 
     function spawn(t, p) {
@@ -327,13 +290,13 @@
     }
 
     // Радиус места, которое занимает дерево в лесу (в координатах мира)
-    function radiusOf(t) { return 0.35 * t.tw * 1.1; }
+    function radiusOf(t) { return t.foot * 0.9 + 10; }
 
     // Перекрывает ли дерево другое
     function overlapsAny(t) {
       for (const o of trees.values()) {
         if (o.name === t.name) continue;
-        if (Math.hypot(o.x - t.x, o.y - t.y) < radiusOf(o) + radiusOf(t) + 12) return true;
+        if (Math.hypot(o.x - t.x, o.y - t.y) < radiusOf(o) + radiusOf(t)) return true;
       }
       return false;
     }
@@ -373,7 +336,7 @@
       try { localStorage.setItem('duoPos', JSON.stringify(savedPos)); } catch (e) { /* без сохранения мест */ }
     }
 
-    // Фоновая трава и кусты: случайно разбросаны, чтобы лес не выглядел геометрично
+    // Фоновая трава и кусты: случайно разбросаны
     const decor = (() => {
       const r = rng(7);
       const out = [];
@@ -385,7 +348,7 @@
 
     function toSX(wx) { return (wx - cam.x) * cam.z + FW / 2; }
     function toSY(wy) { return (wy - cam.y) * cam.z + FH / 2; }
-    function treeScale(tr) { return cam.z * 1.1 * (0.5 + 0.7 * (tr.y / WORLD_H)); }
+    function treeScale(tr) { return cam.z * 0.9 * (0.5 + 0.7 * (tr.y / WORLD_H)); }
 
     function drawDecor() {
       for (const d of decor) {
@@ -402,7 +365,7 @@
     }
 
     function frame(t) {
-      g.imageSmoothingEnabled = false;
+      g.imageSmoothingEnabled = true;
       g.clearRect(0, 0, FW, FH);
       drawDecor();
       if (trees.size === 0) {
@@ -600,7 +563,7 @@
     document.getElementById('zin').addEventListener('click', () => zoomBy(1.25));
     document.getElementById('zout').addEventListener('click', () => zoomBy(0.8));
     document.getElementById('zreset').addEventListener('click', () => {
-      cam.x = WORLD_W / 2; cam.y = WORLD_H / 2; cam.z = 0.7;
+      cam.x = WORLD_W / 2; cam.y = WORLD_H / 2; cam.z = 0.6;
     });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
