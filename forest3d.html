@@ -11,6 +11,7 @@
   #info { font-size: 13px; opacity: .85; margin-left: auto; }
   canvas { display: block; }
   #bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; z-index: 2; }
+  #tip { position: fixed; display: none; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; pointer-events: none; z-index: 4; }
   #box { position: fixed; display: none; border: 1px dashed #ffe066; background: rgba(255,224,102,.15); pointer-events: none; z-index: 3; }
   #bar button, #bar select { padding: 6px; border-radius: 6px; border: 0; }
 </style>
@@ -34,9 +35,11 @@
   <span id="info"></span>
 </div>
 <div id="box"></div>
+<div id="tip"></div>
 <div id="bar">
   <button id="selBtn">Выделять деревья: выкл</button>
   <button id="boxBtn">Область: выкл</button>
+  <button id="fitBtn">Показать весь лес</button>
   <button data-r="10,50">10–50</button>
   <button data-r="50,100">50–100</button>
   <button data-r="100,300">100–300</button>
@@ -434,26 +437,74 @@ function setSong(name, plays, mood, doLayout = true) {
   return species;
 }
 
-// расстановка: большие ближе к центру, мелкие дальше; до 30 прослушиваний могут стоять под большими
+// расстановка: самые большие в центре, остальные по спирали наружу, всё мельче и дальше.
+// большие деревья не слипаются; совсем маленькие (до 30 прослушиваний) разбросаны по лесу и могут стоять под большими
+let forestR = 10;
 function layout() {
-  const list = [...songs.values()].sort((a, b) => b.plays - a.plays);
-  const placed = [];
-  for (const s of list) {
-    const rad = radiusOf(s.plays);
-    const norm = Math.sqrt(Math.min(s.plays, 1000) / 1000);
-    const rr = rng(hash(s.name + '|pos'));
-    let x = 0, z = 0;
-    for (let tries = 0; tries < 60; tries++) {
-      const dist = (1 - norm * 0.8) * 35 * (0.3 + 0.7 * rr());
-      const a = rr() * Math.PI * 2;
-      x = Math.cos(a) * dist; z = Math.sin(a) * dist;
-      const ok = s.plays < SMALL_FROM ||
-        placed.every(p => p.plays < SMALL_FROM || (p.x - x) ** 2 + (p.z - z) ** 2 >= (p.rad + rad) ** 2 * 0.5);
-      if (ok) break;
+  const list = [...songs.values()].sort((x, y) => y.plays - x.plays || (x.name < y.name ? -1 : 1));
+  const GOLDEN = 2.399963;   // золотой угол: деревья ложатся спиралью, как семечки в подсолнухе
+  const bigs = [], smalls = [], dists = [];
+  // сетка ускоряет поиск соседей, когда деревьев много
+  const CELL = 8, grid = new Map();
+  const key = (i, j) => i * 100003 + j;
+  const near = (x, z, rad) => {
+    const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+    for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) {
+      const cell = grid.get(key(i, j));
+      if (cell && cell.some(p => Math.hypot(p.x - x, p.z - z) < (p.rad + rad) * 0.95)) return true;
     }
-    placed.push({ x, z, rad, plays: s.plays });
+    return false;
+  };
+  const ANGLES = 16;
+  let maxD = 0;
+  list.forEach((s, i) => {
+    const rad = radiusOf(s.plays);
+    if (s.plays >= SMALL_FROM) {
+      const base = i * GOLDEN + (rng(hash(s.name + '|pos'))() - 0.5) * 0.4;
+      // ближе к центру, чем были последние деревья, свободных мест уже нет — начинаем поиск чуть дальше
+      const n = bigs.length, startD = n > 25 ? Math.max(0, dists[n - 25] * 0.8) : 0;
+      let best = null;
+      for (let k = 0; k < ANGLES; k++) {
+        const ang = base + k * (Math.PI * 2 / ANGLES), cx = Math.cos(ang), cz = Math.sin(ang);
+        let d = startD;
+        while (d < 600 && (best === null || d < best.d) && near(cx * d, cz * d, rad)) d += 0.5;
+        if (best === null || d < best.d) best = { d, x: cx * d, z: cz * d };
+      }
+      const p = { x: best.x, z: best.z, rad };
+      bigs.push(p); dists.push(best.d);
+      const gi = key(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+      if (!grid.has(gi)) grid.set(gi, []);
+      grid.get(gi).push(p);
+      maxD = Math.max(maxD, best.d + rad);
+      s.group.position.set(p.x, 0, p.z);
+    }
+  });
+  const R = Math.max(maxD, 8);
+  list.forEach((s) => {
+    if (s.plays >= SMALL_FROM) return;
+    const rad = radiusOf(s.plays), rr = rng(hash(s.name + '|pos'));
+    let x = 0, z = 0;
+    for (let tries = 0; tries < 40; tries++) {
+      const r = R * (0.3 + 0.7 * Math.sqrt(rr())), a = rr() * Math.PI * 2;
+      x = Math.cos(a) * r; z = Math.sin(a) * r;
+      if (smalls.every(p => Math.hypot(p.x - x, p.z - z) >= (p.rad + rad) * 0.7)) break;
+    }
+    smalls.push({ x, z, rad });
     s.group.position.set(x, 0, z);
-  }
+  });
+  forestR = R;
+  // земля и туман растут вместе с лесом
+  const k = Math.max(1, (R + 20) / 60);
+  ground.scale.set(k, k, 1);
+  scene.fog.near = 80 * k; scene.fog.far = 220 * k;
+}
+
+// камера: показать весь лес сразу
+function fitCamera() {
+  const R = forestR + 5;
+  camera.position.set(0, 14 + R * 0.75, 10 + R * 1.1);
+  controls.target.set(0, 2, 0);
+  controls.update();
 }
 
 // анимация частиц и светлячков
@@ -509,7 +560,7 @@ if (embed) $('ui').style.display = 'none';
 window.addEventListener('message', (e) => {
   const d = e.data || {};
   if (d.type === 'upsert') setSong(d.name, d.plays, d.mood);
-  if (d.type === 'bulk') { for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); }
+  if (d.type === 'bulk') { for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); fitCamera(); }
 });
 if (embed) parent.postMessage({ type: 'ready' }, '*');
 
@@ -614,6 +665,29 @@ window.addEventListener('pointerup', (e) => {
     const sy = (1 - v.y) / 2 * rect.height + rect.top;
     if (sx >= x1 && sx <= x2 && sy >= y1 && sy <= y2) setSelected(s.name, true);
   }
+});
+
+// ================= ПОДСКАЗКА И КАМЕРА =================
+$('fitBtn').onclick = fitCamera;
+const MOOD_RU = { energetic: 'энергичное', sad: 'грустное', calm: 'спокойное' };
+const tipEl = $('tip');
+let tipT = 0;
+renderer.domElement.addEventListener('pointermove', (e) => {
+  const now = performance.now();
+  if (now - tipT < 60 || hold || boxStart) return;
+  tipT = now;
+  const rect = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3();
+  let best = null, bd = 48;
+  for (const s of songs.values()) {
+    v.copy(s.group.position); v.y += 3; v.project(camera);
+    if (v.z > 1) continue;
+    const d = Math.hypot((v.x + 1) / 2 * rect.width + rect.left - e.clientX, (1 - v.y) / 2 * rect.height + rect.top - e.clientY);
+    if (d < bd) { bd = d; best = s; }
+  }
+  if (best) {
+    tipEl.textContent = best.name + ' · ' + best.plays + ' · ' + best.species + ' · ' + MOOD_RU[best.mood];
+    Object.assign(tipEl.style, { display: 'block', left: (e.clientX + 14) + 'px', top: (e.clientY + 14) + 'px' });
+  } else tipEl.style.display = 'none';
 });
 </script>
 </body>
