@@ -3,6 +3,7 @@ const { Pool } = require('pg');
 
 const app = express();
 app.use(express.json());
+app.use(express.static(require('path').join(__dirname, 'public')));
 
 // Разрешаем запросы из браузера с других адресов (например, с сайта плеера)
 app.use((req, res, next) => {
