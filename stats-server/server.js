@@ -31,6 +31,12 @@ async function init() {
       created_at TIMESTAMPTZ DEFAULT now()
     )
   `);
+  // Все песни, которые вы открывали локально (даже если ни разу не слушали)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tracks (
+      track TEXT PRIMARY KEY
+    )
+  `);
   // Ручные правки числа прослушиваний: если песня есть здесь, её число берётся отсюда
   await pool.query(`
     CREATE TABLE IF NOT EXISTS manual_counts (
@@ -72,13 +78,32 @@ app.get('/counts', async (req, res) => {
   }
   try {
     const result = await pool.query(
-      `SELECT COALESCE(m.track, c.track) AS track, COALESCE(m.plays, c.plays) AS plays
-       FROM (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track) c
-       FULL OUTER JOIN manual_counts m ON m.track = c.track`
+      `SELECT n.track AS track, COALESCE(m.plays, c.plays, 0) AS plays
+       FROM (SELECT track FROM tracks UNION SELECT track FROM plays) n
+       LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track) c ON c.track = n.track
+       LEFT JOIN manual_counts m ON m.track = n.track`
     );
     const out = {};
     for (const row of result.rows) out[row.track] = row.plays;
     res.json(out);
+  } catch (err) {
+    console.error(err.message);
+    res.status(500).json({ error: 'db' });
+  }
+});
+
+// Сохраняет названия песен, которые открыты в плеере
+app.post('/tracks', async (req, res) => {
+  if (req.get('x-api-key') !== process.env.API_KEY) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const raw = req.body && Array.isArray(req.body.names) ? req.body.names : [];
+  const names = raw.filter((n) => typeof n === 'string' && n.length > 0 && n.length < 300).slice(0, 500);
+  try {
+    if (names.length) {
+      await pool.query('INSERT INTO tracks (track) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING', [names]);
+    }
+    res.json({ ok: true, received: names.length });
   } catch (err) {
     console.error(err.message);
     res.status(500).json({ error: 'db' });
