@@ -32,6 +32,7 @@
     <button id="zout">−</button>
     <button id="zreset">Сбросить вид</button>
     <button id="moveMode">Переставлять деревья: выкл</button>
+    <button id="layout">Расставить по размеру</button>
     <button id="fullscreen">На весь экран</button>
   </div>
   <p id="info"></p>
@@ -41,7 +42,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 20</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 21</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -380,6 +381,27 @@
       }
     }
 
+    // Расставляет все деревья: самые большие — в центре, мелкие — по спирали наружу.
+    // Порядок задаёт размер дерева, поэтому расстановка не выглядит случайной.
+    function layoutForest() {
+      const list = [...trees.values()].sort((a, b) => radiusOf(b) - radiusOf(a));
+      const cx = WORLD_W / 2, cy = WORLD_H / 2;
+      const placed = [];
+      for (const t of list) {
+        for (let i = 0; i < 20000; i++) {
+          const a = i * 2.399963;               // золотой угол: точки ложатся равномерно
+          const rad = 8 * Math.sqrt(i);
+          const x = cx + Math.cos(a) * rad * 1.4;
+          const y = cy + Math.sin(a) * rad * 0.9;
+          const clash = placed.some((o) => Math.hypot(o.x - x, o.y - y) < radiusOf(o) + radiusOf(t));
+          if (!clash) { t.x = x; t.y = y; break; }
+        }
+        placed.push(t);
+        savedPos[t.name] = [t.x, t.y];
+      }
+      savePositions();
+    }
+
     // Создаёт или перестраивает дерево, если число прослушиваний изменилось
     function ensureTree(name) {
       const plays = counts[name] || 0;
@@ -486,6 +508,7 @@
       // Сначала самые большие деревья, чтобы они заняли центр
       const names = Object.keys(counts).sort((a, b) => (counts[b] || 0) - (counts[a] || 0));
       for (const name of names) ensureTree(name);
+      layoutForest();
       if (shownName) updateTree(shownName);
     }
 
@@ -505,6 +528,7 @@
         if (!(n in counts)) counts[n] = 0;
         ensureTree(n);
       }
+      layoutForest();
       const key = getKey();
       if (!key) return;
       try {
@@ -541,6 +565,7 @@
             counts[name] = (counts[name] || 0) + 1;
             if (name === shownName) updateTree(name);
             else ensureTree(name);
+            layoutForest();
           }
         })
         .catch((e) => log('Ошибка отправки: ' + e.message));
@@ -610,6 +635,7 @@
         if (r.ok) {
           counts[name] = Math.round(plays);
           ensureTree(name);
+          layoutForest();
           if (name === shownName) updateTree(name);
         }
       } catch (e) {
@@ -764,6 +790,11 @@
     });
     window.addEventListener('resize', () => {
       if (document.fullscreenElement === canvas) setSize(window.innerWidth, window.innerHeight);
+    });
+
+    document.getElementById('layout').addEventListener('click', () => {
+      layoutForest();
+      log('Лес расставлен по размеру');
     });
 
     info.textContent = 'Выберите песню, чтобы увидеть её дерево';
