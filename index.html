@@ -41,7 +41,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 16</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 17</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -102,9 +102,6 @@
     // 0 — семечко, 1 — росточек с цветком, 1000 — огромное дерево, дальше — ещё больше.
     function buildTree(name, plays) {
       const growth = Math.log10(plays + 1) / 3;  // 1000 прослушиваний ≈ 1
-      const H = Math.round(Math.min(1400, 260 + 620 * growth));
-      const W = Math.round(H * 0.95);
-      const CX = W / 2, BASE = H - 16;
 
       const r = rng(hash(name));
       const rnd = Array.from({ length: 512 }, () => r());
@@ -122,23 +119,20 @@
       const lean = (next() - 0.5) * 0.2;
       const W0 = (4 + 24 * growth) * (0.85 + next() * 0.3); // толщина ствола
 
-      const tg0 = document.createElement('canvas');
-      tg0.width = W; tg0.height = H;
-      const img = tg0;
-      const tg = img.getContext('2d');
-      tg.lineCap = 'round';
-
       // Семечко: холмик у земли
       if (plays === 0) {
-        tg.fillStyle = 'hsl(30 30% 25%)';
-        tg.beginPath(); tg.ellipse(CX, BASE, 10, 4, 0, 0, Math.PI * 2); tg.fill();
-        return { name, plays, hue: glowH, img, crown: { x: CX, y: BASE, r: 6 }, foot: 6, tw: W, th: H, lcx: CX, lbase: BASE, x: 0, y: 0, particles: [] };
+        const img = document.createElement('canvas');
+        img.width = 40; img.height = 20;
+        const sg = img.getContext('2d');
+        sg.fillStyle = 'hsl(30 30% 25%)';
+        sg.beginPath(); sg.ellipse(20, 14, 10, 4, 0, 0, Math.PI * 2); sg.fill();
+        return { name, plays, hue: glowH, img, crown: { x: 20, y: 10, r: 6 }, foot: 6, tw: 40, th: 20, lcx: 20, lbase: 14, x: 0, y: 0, particles: [] };
       }
 
-      // Ветки в порядке появления: узел i имеет детей 2i+1 и 2i+2
+      // Геометрия: корень в точке (0, 0), ветки растут вверх (отрицательный y)
       const want = Math.max(1, plays);
       const order = [];
-      const queue = [{ x: CX, y: BASE, a: lean, len: H * 0.3, w: W0, level: 0 }];
+      const queue = [{ x: 0, y: 0, a: lean, len: 40 + growth * 110, w: W0, level: 0 }];
       let qi = 0;
       while (order.length < want && qi < queue.length) {
         const n = queue[qi++];
@@ -170,50 +164,55 @@
       for (const n of tips) sq += (n.x2 - cxC) ** 2 + (n.y2 - cyC) ** 2;
       const rC = Math.max(10, Math.sqrt(sq / tips.length) * 1.3 + 8 + growth * 30);
 
-      // 1. Ореол за деревом
-      const halo = tg.createRadialGradient(cxC, cyC, 0, cxC, cyC, rC * 2.4);
-      halo.addColorStop(0, `hsla(${glowH}, 100%, 65%, 0.45)`);
-      halo.addColorStop(0.45, `hsla(${canopyH}, 80%, 40%, 0.22)`);
-      halo.addColorStop(1, 'hsla(0, 0%, 0%, 0)');
-      tg.fillStyle = halo;
-      tg.fillRect(0, 0, W, H);
+      // Размер картинки считаем по самому дереву, чтобы крона не обрезалась
+      let minX = -10, maxX = 10, minY = -10, maxY = 4;
+      for (const n of order) {
+        minX = Math.min(minX, n.x, n.x2); maxX = Math.max(maxX, n.x, n.x2);
+        minY = Math.min(minY, n.y, n.y2); maxY = Math.max(maxY, n.y, n.y2);
+      }
+      const pad = 40 + rC * 1.6;
+      minX -= pad; maxX += pad; minY -= pad; maxY += pad;
+      const W = Math.ceil(maxX - minX), H = Math.ceil(maxY - minY);
 
-      // Тень у корней
-      tg.fillStyle = 'rgba(5, 10, 20, 0.5)';
-      tg.beginPath(); tg.ellipse(CX, BASE + 2, W0 * 3 + 20, 6, 0, 0, Math.PI * 2); tg.fill();
+      // Передний слой: ветки и листья. Свечение и ореол добавим отдельно.
+      const fg = document.createElement('canvas');
+      fg.width = W; fg.height = H;
+      const fx = fg.getContext('2d');
+      fx.translate(-minX, -minY);
+      fx.lineCap = 'round';
 
-      // 2. Ветки: толстые внизу, тонкие наверху, с тёмным телом и светлой кромкой
+      // 1. Ветки: толстые внизу, тонкие наверху, с тёмным телом и светлой кромкой
       for (let i = 0; i < drawN; i++) {
         const n = order[i];
-        tg.strokeStyle = `hsl(${barkH} 25% ${n.w > 6 ? 10 : n.w > 2 ? 16 : 24}%)`;
-        tg.lineWidth = n.w;
-        tg.beginPath();
-        tg.moveTo(n.x, n.y);
-        tg.quadraticCurveTo(n.cx, n.cy, n.x2, n.y2);
-        tg.stroke();
+        fx.strokeStyle = `hsl(${barkH} 25% ${n.w > 6 ? 10 : n.w > 2 ? 16 : 24}%)`;
+        fx.lineWidth = n.w;
+        fx.beginPath();
+        fx.moveTo(n.x, n.y);
+        fx.quadraticCurveTo(n.cx, n.cy, n.x2, n.y2);
+        fx.stroke();
         if (n.w > 2.5) {
-          tg.strokeStyle = `hsla(${barkH}, 35%, 45%, 0.35)`;
-          tg.lineWidth = n.w * 0.25;
-          tg.beginPath();
-          tg.moveTo(n.x - n.w * 0.2, n.y);
-          tg.quadraticCurveTo(n.cx - n.w * 0.2, n.cy, n.x2 - n.w * 0.2, n.y2);
-          tg.stroke();
+          fx.strokeStyle = `hsla(${barkH}, 35%, 45%, 0.35)`;
+          fx.lineWidth = n.w * 0.25;
+          fx.beginPath();
+          fx.moveTo(n.x - n.w * 0.2, n.y);
+          fx.quadraticCurveTo(n.cx - n.w * 0.2, n.cy, n.x2 - n.w * 0.2, n.y2);
+          fx.stroke();
         }
       }
 
       if (plays === 1) {
         // Росточек: один цветок на конце стебля
-        const fx = order[0].x2, fy = order[0].y2;
+        const fxp = order[0].x2, fyp = order[0].y2;
         const fh = (glowH + 40) % 360;
         for (let p = 0; p < 5; p++) {
           const a = (p / 5) * Math.PI * 2;
-          tg.fillStyle = `hsl(${fh} 90% 75%)`;
-          tg.beginPath(); tg.ellipse(fx + Math.cos(a) * 4, fy + Math.sin(a) * 4, 4, 2.5, a, 0, Math.PI * 2); tg.fill();
+          fx.fillStyle = `hsl(${fh} 90% 75%)`;
+          fx.beginPath(); fx.ellipse(fxp + Math.cos(a) * 4, fyp + Math.sin(a) * 4, 4, 2.5, a, 0, Math.PI * 2); fx.fill();
         }
-        tg.fillStyle = '#fff6d8';
-        tg.beginPath(); tg.arc(fx, fy, 2.5, 0, Math.PI * 2); tg.fill();
+        fx.fillStyle = '#fff6d8';
+        fx.beginPath(); fx.arc(fxp, fyp, 2.5, 0, Math.PI * 2); fx.fill();
       } else {
-        // 3. Листва: много мелких листьев вокруг концов веток.
+        // 2. Листва: много мелких листьев вокруг концов веток.
         // Тёмная крона, а тёплое свечение пробивается изнутри
         const perTip = 8 + Math.round(growth * 14);
         const rad = 10 + growth * 26;
@@ -225,45 +224,62 @@
             const y = n.y2 + Math.sin(a) * d * 0.9 - 4;
             const roll = next();
             let col;
-            if (roll < 0.22) col = `hsla(${glowH}, 100%, ${62 + next() * 18}%, 0.95)`;
-            else if (roll < 0.3) col = `hsla(${accentH}, 90%, 60%, 0.9)`;
-            else col = `hsla(${canopyH}, ${45 + next() * 25}%, ${14 + next() * 16}%, 0.95)`;
+            if (roll < 0.22) col = `hsla(${glowH}, 100%, ${55 + next() * 20}%, 0.95)`;
+            else if (roll < 0.3) col = `hsla(${accentH}, 85%, 55%, 0.9)`;
+            else col = `hsla(${canopyH}, ${40 + next() * 25}%, ${14 + next() * 14}%, 0.95)`;
             const rx = (2.5 + growth * 4) * (0.7 + next() * 0.6);
-            tg.fillStyle = col;
-            tg.beginPath();
-            tg.ellipse(x, y, rx, rx * 0.55, next() * Math.PI, 0, Math.PI * 2);
-            tg.fill();
+            fx.fillStyle = col;
+            fx.beginPath();
+            fx.ellipse(x, y, rx, rx * 0.55, next() * Math.PI, 0, Math.PI * 2);
+            fx.fill();
           }
         }
       }
 
-      // 4. Свечение: размытая копия поверх, складывается светом
-      const gc = document.createElement('canvas');
-      gc.width = W; gc.height = H;
-      const gx = gc.getContext('2d');
-      gx.filter = `blur(${Math.round(6 + growth * 6)}px)`;
-      gx.drawImage(img, 0, 0);
-      gx.filter = 'none';
-      tg.globalCompositeOperation = 'lighter';
-      tg.globalAlpha = 0.55;
-      tg.drawImage(gc, 0, 0);
-      tg.globalAlpha = 1;
-      tg.globalCompositeOperation = 'source-over';
-
-      // 5. Искры вокруг кроны
+      // 3. Искры вокруг кроны
       const sparks = 40 + Math.round(plays / 20);
       for (let i = 0; i < sparks; i++) {
         const a = next() * Math.PI * 2;
         const d = Math.sqrt(next()) * rC * 1.4;
-        tg.fillStyle = `hsla(${glowH}, 100%, 85%, ${0.6 + next() * 0.4})`;
-        tg.fillRect(cxC + Math.cos(a) * d, cyC + Math.sin(a) * d * 0.8, 2, 2);
+        fx.fillStyle = `hsla(${glowH}, 100%, 85%, ${0.6 + next() * 0.4})`;
+        fx.fillRect(cxC + Math.cos(a) * d, cyC + Math.sin(a) * d * 0.8, 2, 2);
       }
+
+      // 4. Свечение: размытая копия только дерева (без фона), складывается светом
+      const gc = document.createElement('canvas');
+      gc.width = W; gc.height = H;
+      const gx = gc.getContext('2d');
+      gx.filter = `blur(${Math.round(6 + growth * 6)}px)`;
+      gx.drawImage(fg, 0, 0);
+      gx.filter = 'none';
+
+      // 5. Сборка: ореол и тень, затем дерево, затем свечение поверх
+      const img = document.createElement('canvas');
+      img.width = W; img.height = H;
+      const tg = img.getContext('2d');
+      tg.save();
+      tg.translate(-minX, -minY);
+      const halo = tg.createRadialGradient(cxC, cyC, 0, cxC, cyC, rC * 2.4);
+      halo.addColorStop(0, `hsla(${glowH}, 100%, 65%, 0.45)`);
+      halo.addColorStop(0.45, `hsla(${canopyH}, 80%, 40%, 0.22)`);
+      halo.addColorStop(1, 'hsla(0, 0%, 0%, 0)');
+      tg.fillStyle = halo;
+      tg.fillRect(minX, minY, W, H);
+      tg.fillStyle = 'rgba(5, 10, 20, 0.5)';
+      tg.beginPath(); tg.ellipse(0, 2, W0 * 3 + 20, 6, 0, 0, Math.PI * 2); tg.fill();
+      tg.restore();
+      tg.drawImage(fg, 0, 0);
+      tg.globalCompositeOperation = 'lighter';
+      tg.globalAlpha = 0.5;
+      tg.drawImage(gc, 0, 0);
+      tg.globalAlpha = 1;
+      tg.globalCompositeOperation = 'source-over';
 
       return {
         name, plays, hue: glowH, img,
-        crown: { x: cxC, y: cyC, r: rC },
+        crown: { x: cxC - minX, y: cyC - minY, r: rC },
         foot: rC,
-        tw: W, th: H, lcx: CX, lbase: BASE, x: 0, y: 0, particles: [],
+        tw: W, th: H, lcx: -minX, lbase: -minY, x: 0, y: 0, particles: [],
       };
     }
 
