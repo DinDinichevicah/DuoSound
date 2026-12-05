@@ -11,6 +11,7 @@
   #info { font-size: 13px; opacity: .85; margin-left: auto; }
   canvas { display: block; }
   #bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; z-index: 2; }
+  #box { position: fixed; display: none; border: 1px dashed #ffe066; background: rgba(255,224,102,.15); pointer-events: none; z-index: 3; }
   #bar button, #bar select { padding: 6px; border-radius: 6px; border: 0; }
 </style>
 <script type="importmap">
@@ -32,8 +33,10 @@
   <button id="add">добавить / обновить</button>
   <span id="info"></span>
 </div>
+<div id="box"></div>
 <div id="bar">
   <button id="selBtn">Выделять деревья: выкл</button>
+  <button id="boxBtn">Область: выкл</button>
   <button data-r="10,50">10–50</button>
   <button data-r="50,100">50–100</button>
   <button data-r="100,300">100–300</button>
@@ -374,6 +377,7 @@ document.querySelectorAll('#bar [data-r]').forEach(b => b.onclick = () => {
 // удержание дерева — оно растёт; короткое нажатие — ввести число; в режиме выделения — отметить
 let hold = null;
 renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.shiftKey || boxMode) return; // здесь выделение областью
   const name = pick(e); if (!name) return;
   if (selectMode) { setSelected(name, !selected.has(name)); return; }
   const s = songs.get(name);
@@ -395,6 +399,45 @@ addEventListener('pointerup', () => {
   } else {
     reportChange(h.name, h.plays);
     layout();
+  }
+});
+
+// ================= ВЫДЕЛЕНИЕ ОБЛАСТЬЮ =================
+let boxMode = false, boxStart = null;
+const boxEl = $('box');
+$('boxBtn').onclick = () => {
+  boxMode = !boxMode;
+  $('boxBtn').textContent = 'Область: ' + (boxMode ? 'вкл' : 'выкл');
+};
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!(e.shiftKey || boxMode)) return;
+  boxStart = { x: e.clientX, y: e.clientY };
+  controls.enabled = false;
+}, { capture: true });
+window.addEventListener('pointermove', (e) => {
+  if (!boxStart) return;
+  const x1 = Math.min(boxStart.x, e.clientX), y1 = Math.min(boxStart.y, e.clientY);
+  const x2 = Math.max(boxStart.x, e.clientX), y2 = Math.max(boxStart.y, e.clientY);
+  Object.assign(boxEl.style, { display: 'block', left: x1 + 'px', top: y1 + 'px', width: (x2 - x1) + 'px', height: (y2 - y1) + 'px' });
+});
+window.addEventListener('pointerup', (e) => {
+  if (!boxStart) return;
+  const a = boxStart; boxStart = null;
+  controls.enabled = true;
+  boxEl.style.display = 'none';
+  const x1 = Math.min(a.x, e.clientX), y1 = Math.min(a.y, e.clientY);
+  const x2 = Math.max(a.x, e.clientX), y2 = Math.max(a.y, e.clientY);
+  if (x2 - x1 < 4 && y2 - y1 < 4) { // короткий клик с шифтом: переключить одно дерево
+    const n = pick(e); if (n) setSelected(n, !selected.has(n));
+    return;
+  }
+  const rect = renderer.domElement.getBoundingClientRect();
+  const v = new THREE.Vector3();
+  for (const s of songs.values()) {
+    v.copy(s.group.position); v.y += 2; v.project(camera);
+    const sx = (v.x + 1) / 2 * rect.width + rect.left;
+    const sy = (1 - v.y) / 2 * rect.height + rect.top;
+    if (sx >= x1 && sx <= x2 && sy >= y1 && sy <= y2) setSelected(s.name, true);
   }
 });
 </script>
