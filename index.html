@@ -43,7 +43,7 @@
     <input id="editPlays" type="number" min="0" placeholder="Число" style="width:25%">
     <button id="savePlays" style="padding:8px 12px">Сохранить число</button>
   </div>
-  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 27</p>
+  <p style="font-size:0.85em;opacity:0.7">Версия плеера: 28</p>
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
@@ -110,20 +110,22 @@
       { canopy: [240, 265], glow: [180, 205], accent: [320, 350] }, // ночная, холодное голубое
     ];
 
-    // Породы: у каждой свой характер ветвления. Выбираются по названию песни.
-    // fan — сколько уровней веток делятся на три, droop — насколько ветви свисают,
-    // twist — закрученность, twins — два ствола
+    // Породы: у каждой свой характер. Выбираются по названию песни.
+    // fan — сколько уровней делятся на три; droop — свисание; twist — закрутка; zig — зигзаг;
+    // leaf — форма листа; part — какие частицы летают вокруг; kind — особый тип роста
     const SPECIES = [
-      { trunk: 1.0,  spread: 0.75, shrink: 0.72, lean: 0.10, fan: 1, droop: 0,    twist: 0,   tipGlow: 0.15 }, // дуб
-      { trunk: 0.75, spread: 0.28, shrink: 0.78, lean: 0.04, fan: 0, droop: 0,    twist: 0,   tipGlow: 0.2 },  // берёза
-      { trunk: 0.85, spread: 0.6,  shrink: 0.76, lean: 0.12, fan: 1, droop: 0.45, twist: 0,   tipGlow: 0.2 },  // ива
-      { trunk: 1.1,  spread: 0.45, shrink: 0.74, lean: 0.0,  fan: 0, droop: 0.05, twist: 0,   tipGlow: 0.25, twins: true }, // двойной ствол
-      { trunk: 0.95, spread: 0.6,  shrink: 0.75, lean: 0.15, fan: 0, droop: 0,    twist: 0.9, tipGlow: 0.4 },  // спираль
+      { name: 'дуб',      trunk: 1.0,  spread: 0.75, shrink: 0.72, lean: 0.10, fan: 1,  droop: 0,    twist: 0,   zig: 0,    tipGlow: 0.15, leaf: 'round',   part: 'sparks' },
+      { name: 'берёза',   trunk: 0.75, spread: 0.28, shrink: 0.78, lean: 0.04, fan: 0,  droop: 0,    twist: 0,   zig: 0,    tipGlow: 0.2,  leaf: 'round',   part: 'fireflies' },
+      { name: 'ива',      trunk: 0.85, spread: 0.6,  shrink: 0.76, lean: 0.12, fan: 1,  droop: 0.45, twist: 0,   zig: 0,    tipGlow: 0.2,  leaf: 'drop',    part: 'fireflies' },
+      { name: 'двойной',  trunk: 1.1,  spread: 0.45, shrink: 0.74, lean: 0.0,  fan: 0,  droop: 0.05, twist: 0,   zig: 0,    tipGlow: 0.25, leaf: 'star',    part: 'pollen', twins: true },
+      { name: 'спираль',  trunk: 0.95, spread: 0.6,  shrink: 0.75, lean: 0.15, fan: 0,  droop: 0,    twist: 0.9, zig: 0,    tipGlow: 0.4,  leaf: 'round',   part: 'sparks' },
+      { name: 'ель',      trunk: 0.8,  spread: 0.5,  shrink: 0.8,  lean: 0.02, fan: 0,  droop: 0.1,  twist: 0,   zig: 0,    tipGlow: 0.1,  leaf: 'needle',  part: 'snow',   kind: 'conifer' },
+      { name: 'пальма',   trunk: 0.7,  spread: 1.5,  shrink: 0.6,  lean: 0.08, fan: 0,  droop: 0.6,  twist: 0,   zig: 0,    tipGlow: 0.1,  leaf: 'frond',   part: 'pollen', kind: 'palm' },
+      { name: 'сакура',   trunk: 0.9,  spread: 0.7,  shrink: 0.74, lean: 0.08, fan: 1,  droop: 0.1,  twist: 0,   zig: 0,    tipGlow: 0.1,  leaf: 'petal',   part: 'petals' },
+      { name: 'баньян',   trunk: 1.2,  spread: 0.85, shrink: 0.7,  lean: 0.05, fan: 2,  droop: 0.15, twist: 0,   zig: 0,    tipGlow: 0.2,  leaf: 'round',   part: 'fireflies', kind: 'banyan' },
+      { name: 'кристалл', trunk: 0.9,  spread: 0.5,  shrink: 0.76, lean: 0.1,  fan: 0,  droop: 0,    twist: 0,   zig: 0.45, tipGlow: 0.5,  leaf: 'diamond', part: 'sparks', kind: 'crystal' },
     ];
 
-    // Строит магическое дерево песни. Каждое прослушивание добавляет одну ветку.
-    // Размер и форма зависят только от прослушиваний и названия, не от места на карте.
-    // 0 — семечко, 1 — росточек с цветком, дальше — дерево, которое растёт без предела.
     // Рисует сужающуюся кривую (толстая у начала, тонкая у конца) одной гладкой формой
     function taperCurve(c, x0, y0, cx, cy, x1, y1, w0, w1, steps) {
       const left = [], right = [];
@@ -147,6 +149,9 @@
       c.fill();
     }
 
+    // Строит магическое дерево песни. Каждое прослушивание добавляет одну ветку.
+    // Размер и форма зависят только от прослушиваний и названия, не от места на карте.
+    // 0 — семечко, 1 — росточек с цветком, дальше — дерево, которое растёт без предела.
     function buildTree(name, plays) {
       const growth = Math.pow(plays / 1000, 0.8);  // 1000 прослушиваний ≈ 1, дальше растёт без предела
       const next = rng(hash(name) ^ 0x5bd1e995);
@@ -158,6 +163,8 @@
       const accentH = pick(fam.accent);
       const barkH = 15 + next() * 30;
       const P = SPECIES[Math.floor(next() * SPECIES.length)];
+      const petalH = 320 + next() * 30;
+      const pulse = 600 + next() * 900;
 
       // Семечко: холмик у земли
       if (plays === 0) {
@@ -166,13 +173,13 @@
         const sg = img.getContext('2d');
         sg.fillStyle = 'hsl(30 30% 25%)';
         sg.beginPath(); sg.ellipse(20, 14, 10, 4, 0, 0, Math.PI * 2); sg.fill();
-        return { name, plays, hue: glowH, img, fg: img, crown: { x: 20, y: 10, r: 6 }, foot: 6, tw: 40, th: 20, lcx: 20, lbase: 14, x: 0, y: 0, particles: [] };
+        return { name, plays, hue: glowH, img, fg: img, crown: { x: 20, y: 10, r: 6 }, foot: 6, tw: 40, th: 20, lcx: 20, lbase: 14, x: 0, y: 0, particles: [], part: 'sparks', pulse };
       }
 
-      // Геометрия: корни в точке (0, 0), ветки растут вверх (отрицательный y).
-      // Ветки строятся по уровням: сначала ствол и крупные ветви, потом мелкие.
+      // Геометрия: корни в точке (0, 0), ветки растут вверх (отрицательный y)
       const want = Math.max(1, plays);
-      const baseLen = plays <= 1 ? 16 : (60 + 120 * growth) * (0.9 + next() * 0.2);
+      let baseLen = plays <= 1 ? 16 : (60 + 120 * growth) * (0.9 + next() * 0.2);
+      if (P.kind === 'palm') baseLen *= 0.45;
       const W0 = (14 + 62 * growth) * P.trunk * (0.9 + next() * 0.2);
       const queue = [];
       if (P.twins) {
@@ -182,6 +189,15 @@
         queue.push({ x: 0, y: 0, a: (next() - 0.5) * P.lean, len: baseLen, w: W0, level: 0 });
       }
       queue.forEach((n) => { n.root = true; });
+
+      // Сколько веток делится из узла
+      const childCount = (level) => {
+        if (P.kind === 'palm') return level < 6 ? 1 : (level === 6 ? 8 : 0);
+        if (P.kind === 'conifer') return level < 14 ? 3 : 2;
+        return level < P.fan ? 3 : 2;
+      };
+      // Положение ветки среди братьев: от -1 до 1
+      const sideOf = (nk, s) => nk === 1 ? 0 : nk === 2 ? (s === 0 ? -1 : 1) : nk === 3 ? s - 1 : (s / (nk - 1)) * 2 - 1;
 
       const order = [];
       let qi = 0;
@@ -193,15 +209,17 @@
         n.cy = (n.y + n.y2) / 2 + (next() - 0.5) * n.len * 0.2;
         order.push(n);
         if (n.parent) n.parent.hasKids = true;
-        const nk = n.level < P.fan ? 3 : 2;
-        const twistA = (n.level % 2 ? 1 : -1) * P.twist * 0.5;
+        const nk = childCount(n.level);
+        const twistA = (n.level % 2 ? 1 : -1) * (P.twist * 0.5 + P.zig);
+        const palmChain = P.kind === 'palm' && n.level < 6;
         for (let s = 0; s < nk; s++) {
-          const side = nk === 2 ? (s === 0 ? -1 : 1) : s - 1;
+          const side = sideOf(nk, s);
+          const spreadNow = palmChain ? 0 : P.spread * (0.6 + next() * 0.7);
           queue.push({
             parent: n, x: n.x2, y: n.y2,
-            a: n.a + side * P.spread * (0.6 + next() * 0.7) + (next() - 0.5) * 0.3 + twistA,
-            len: n.len * P.shrink * (0.85 + next() * 0.3),
-            w: Math.max(0.5, n.w * (0.6 + next() * 0.12)),
+            a: n.a + side * spreadNow + (next() - 0.5) * (palmChain ? 0.08 : 0.3) + twistA,
+            len: n.len * (palmChain ? 0.93 : P.shrink) * (0.85 + next() * 0.3),
+            w: Math.max(0.5, n.w * (palmChain ? 0.94 : 0.6 + next() * 0.12)),
             level: n.level + 1,
           });
         }
@@ -235,16 +253,21 @@
       fx.translate(-minX, -minY);
       fx.lineCap = 'round';
 
+      // Цвет ветви: у кристалла — светящийся, у остальных — кора
+      const branchColor = (lightness) => P.kind === 'crystal'
+        ? `hsl(${accentH} 75% ${lightness + 25}%)`
+        : `hsl(${barkH} 28% ${lightness}%)`;
+
       // 1. Расширение у основания ствола
       for (const n of order) {
-        if (!n.root) continue;
+        if (!n.root || P.kind === 'crystal') continue;
         fx.fillStyle = `hsl(${barkH} 25% 9%)`;
         fx.beginPath(); fx.ellipse(n.x, 2, n.w * 1.25, n.w * 0.35, 0, 0, Math.PI * 2); fx.fill();
       }
 
       // 1a. Массивные корни: толстые сужающиеся отростки, часть из них с ответвлениями
       for (const n of order) {
-        if (!n.root || n.w < 5) continue;
+        if (!n.root || n.w < 5 || P.kind === 'crystal') continue;
         const count = 5 + Math.floor(next() * 4);
         for (let c = 0; c < count; c++) {
           const side = c % 2 ? 1 : -1;
@@ -268,14 +291,14 @@
       // 2. Ветви: тёмное тело, светлая кромка слева (свет сверху-слева)
       for (const n of order) {
         const shade = n.w > 8 ? 9 : n.w > 3 ? 14 : 22;
-        fx.strokeStyle = `hsl(${barkH} 28% ${shade}%)`;
+        fx.strokeStyle = branchColor(shade);
         fx.lineWidth = n.w;
         fx.beginPath();
         fx.moveTo(n.x, n.y);
         fx.quadraticCurveTo(n.cx, n.cy, n.x2, n.y2);
         fx.stroke();
         if (n.w > 2 && !n.root) {
-          fx.strokeStyle = `hsla(${barkH}, 30%, 40%, 0.3)`;
+          fx.strokeStyle = P.kind === 'crystal' ? `hsla(${accentH}, 90%, 85%, 0.5)` : `hsla(${barkH}, 30%, 40%, 0.3)`;
           fx.lineWidth = Math.max(1, n.w * 0.22);
           fx.beginPath();
           fx.moveTo(n.x - n.w * 0.22, n.y);
@@ -293,9 +316,9 @@
         }
       }
 
-      // 2a. Текстура коры: короткие штрихи и мягкие сучки вдоль толстых веток (без длинных линий и швов)
+      // 2a. Текстура коры: короткие штрихи и мягкие сучки (у кристалла кора не нужна)
       for (const n of order) {
-        if (n.w < 6) continue;
+        if (n.w < 6 || P.kind === 'crystal') continue;
         const dashes = Math.min(80, Math.round(n.len / (n.w * 0.35)));
         for (let j = 0; j < dashes; j++) {
           const t = (j + next()) / dashes;
@@ -317,6 +340,26 @@
         }
       }
 
+      // 2b. Воздушные корни баньяна: тонкие волнистые нити от веток до земли
+      if (P.kind === 'banyan') {
+        for (let i = 0; i < order.length; i++) {
+          const n = order[i];
+          if (n.level < 2 || i % 6 !== 0) continue;
+          const len = -n.y2;
+          const sway = (next() - 0.5) * 20;
+          fx.strokeStyle = `hsl(${barkH} 25% 14%)`;
+          fx.lineWidth = 1.2 + growth * 1.5;
+          fx.beginPath();
+          for (let s2 = 0; s2 <= 30; s2++) {
+            const t2 = s2 / 30;
+            const x = n.x2 + Math.sin(t2 * 6 + i) * 4 + sway * t2;
+            const y = n.y2 + len * t2;
+            if (s2 === 0) fx.moveTo(x, y); else fx.lineTo(x, y);
+          }
+          fx.stroke();
+        }
+      }
+
       if (plays === 1) {
         // Росточек: цветок на конце стебля
         const fxp = tips[0].x2, fyp = tips[0].y2;
@@ -329,8 +372,8 @@
         fx.fillStyle = '#fff6d8';
         fx.beginPath(); fx.arc(fxp, fyp, 2.5, 0, Math.PI * 2); fx.fill();
       } else {
-        // 3. Листва: много листьев вокруг концов веток. Верх освещён сильнее.
-        const perTip = 6 + Math.round(growth * 16);
+        // 3. Листва на концах веток. Форма и цвет зависят от породы.
+        const perTip = (P.kind === 'palm' ? 5 : 6) + Math.round(growth * 16);
         const rad = 12 + growth * 34 + P.spread * 10;
         for (const n of tips) {
           for (let i = 0; i < perTip; i++) {
@@ -341,14 +384,46 @@
             const lit = Math.max(0, Math.min(1, (cyC - y) / (rC * 1.2)));
             const roll = next();
             let col;
-            if (roll < 0.12 + P.tipGlow * 0.3) col = `hsla(${glowH}, 100%, ${55 + lit * 25}%, 0.95)`;
+            if (P.leaf === 'petal') col = `hsla(${petalH}, 70%, ${80 + lit * 10}%, 0.9)`;
+            else if (roll < 0.12 + P.tipGlow * 0.3) col = `hsla(${glowH}, 100%, ${55 + lit * 25}%, 0.95)`;
             else if (roll < 0.22) col = `hsla(${accentH}, 80%, ${50 + lit * 15}%, 0.9)`;
             else col = `hsla(${canopyH}, ${35 + next() * 25}%, ${12 + lit * 18 + next() * 6}%, 0.95)`;
             const rx = (2.5 + growth * 4.5) * (0.7 + next() * 0.6);
             fx.fillStyle = col;
-            fx.beginPath();
-            fx.ellipse(x, y, rx, rx * 0.55, next() * Math.PI, 0, Math.PI * 2);
-            fx.fill();
+            fx.strokeStyle = col;
+            if (P.leaf === 'star') {
+              fx.beginPath();
+              for (let k2 = 0; k2 < 10; k2++) {
+                const ang = (k2 / 10) * Math.PI * 2 + next() * 0.3;
+                const rr = (k2 % 2 ? 0.45 : 1) * rx * 1.6;
+                const px = x + Math.cos(ang) * rr, py = y + Math.sin(ang) * rr;
+                if (k2 === 0) fx.moveTo(px, py); else fx.lineTo(px, py);
+              }
+              fx.closePath(); fx.fill();
+            } else if (P.leaf === 'petal') {
+              for (let k2 = 0; k2 < 5; k2++) {
+                const ang = (k2 / 5) * Math.PI * 2 + next() * 0.3;
+                fx.beginPath();
+                fx.ellipse(x + Math.cos(ang) * rx, y + Math.sin(ang) * rx, rx * 0.9, rx * 0.5, ang, 0, Math.PI * 2);
+                fx.fill();
+              }
+            } else if (P.leaf === 'needle') {
+              const ang = next() * Math.PI * 2, L = rx * 2.6;
+              fx.lineWidth = 1.2;
+              fx.beginPath(); fx.moveTo(x, y); fx.lineTo(x + Math.cos(ang) * L, y + Math.sin(ang) * L); fx.stroke();
+            } else if (P.leaf === 'frond') {
+              const ang = (next() - 0.5) * Math.PI, L = rad * 1.2;
+              const ex = x + Math.cos(ang) * L, ey = y + Math.sin(ang) * L * 0.5 + L * 0.35;
+              taperCurve(fx, x, y, x + Math.cos(ang) * L * 0.5, y - L * 0.1, ex, ey, rx * 1.4, 0.4, 8);
+            } else if (P.leaf === 'diamond') {
+              fx.beginPath();
+              fx.moveTo(x, y - rx * 1.6); fx.lineTo(x + rx * 1.1, y); fx.lineTo(x, y + rx * 1.6); fx.lineTo(x - rx * 1.1, y);
+              fx.closePath(); fx.fill();
+            } else {
+              fx.beginPath();
+              fx.ellipse(x, y, rx, rx * (P.leaf === 'drop' ? 0.8 : 0.55), next() * Math.PI, 0, Math.PI * 2);
+              fx.fill();
+            }
           }
         }
         // 4. Светящиеся огоньки на некоторых концах веток
@@ -380,7 +455,6 @@
         fx.strokeStyle = `hsla(${canopyH}, 40%, 18%, 0.9)`;
         fx.lineWidth = 3 + growth * 2;
         fx.stroke();
-        // Светящаяся жилка и редкие огоньки вдоль лианы
         fx.strokeStyle = `hsla(${glowH}, 100%, 70%, 0.5)`;
         fx.lineWidth = 1.6;
         fx.stroke();
@@ -438,6 +512,7 @@
         crown: { x: cxC - minX, y: cyC - minY, r: rC },
         foot: rC,
         tw: W, th: H, lcx: -minX, lbase: -minY, x: 0, y: 0, particles: [],
+        part: P.part, pulse,
       };
     }
 
@@ -446,7 +521,7 @@
       const d = Math.sqrt(Math.random());
       p.x = t.crown.x + Math.cos(a) * d * t.crown.r * 1.3;
       p.y = t.crown.y + Math.sin(a) * d * t.crown.r * 0.9;
-      p.v = 0.15 + Math.random() * 0.3;
+      p.v = t.part === 'snow' ? 0.05 + Math.random() * 0.08 : t.part === 'fireflies' ? 0.1 + Math.random() * 0.2 : 0.15 + Math.random() * 0.3;
       p.ph = Math.random() * 6.28;
       p.s = 1 + Math.random() * 1.5;
       p.h = t.hue + (Math.random() - 0.5) * 40;
@@ -584,17 +659,24 @@
       for (const tr of sorted) {
         const k = treeScale(tr);
         const sx = toSX(tr.x), sy = toSY(tr.y);
+        g.globalAlpha = 0.9 + 0.1 * Math.sin(t / tr.pulse + tr.plays);
         g.drawImage(tr.img, sx - tr.lcx * k, sy - tr.lbase * k, tr.tw * k, tr.th * k);
         const ps = Math.max(1, k);
         for (const p of tr.particles) {
           p.y -= p.v;
-          p.x += Math.sin(t / 900 + p.ph) * 0.3;
+          p.x += Math.sin(t / 900 + p.ph) * (tr.part === 'fireflies' ? 0.8 : 0.3);
           p.life -= 1;
           if (p.life <= 0 || p.y < tr.crown.y - tr.crown.r * 2.2) spawn(tr, p);
           const fade = Math.min(1, p.life / 60, (p.max - p.life) / 60);
           g.globalAlpha = fade * (0.35 + 0.65 * Math.abs(Math.sin(t / 600 + p.ph)));
-          g.fillStyle = `hsl(${p.h} 90% 78%)`;
-          g.fillRect(sx + (p.x - tr.lcx) * k, sy + (p.y - tr.lbase) * k, p.s * ps, p.s * ps);
+          const col = tr.part === 'snow' ? 'hsl(200 60% 95%)'
+            : tr.part === 'petals' ? `hsl(${330 + (p.h % 20)} 80% 85%)`
+            : tr.part === 'pollen' ? 'hsl(50 95% 70%)'
+            : tr.part === 'fireflies' ? 'hsl(70 100% 70%)'
+            : `hsl(${p.h} 90% 78%)`;
+          const size = tr.part === 'fireflies' ? p.s * ps * 1.6 : p.s * ps;
+          g.fillStyle = col;
+          g.fillRect(sx + (p.x - tr.lcx) * k, sy + (p.y - tr.lbase) * k, size, size);
         }
         g.globalAlpha = 1;
         if (tr.name === shownName) {
