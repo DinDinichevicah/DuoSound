@@ -10,6 +10,8 @@
   #ui input, #ui select, #ui button { padding: 6px; border-radius: 6px; border: 0; }
   #info { font-size: 13px; opacity: .85; margin-left: auto; }
   canvas { display: block; }
+  #bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; z-index: 2; }
+  #bar button, #bar select { padding: 6px; border-radius: 6px; border: 0; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -29,6 +31,15 @@
   </select>
   <button id="add">добавить / обновить</button>
   <span id="info"></span>
+</div>
+<div id="bar">
+  <button id="selBtn">Выделять деревья: выкл</button>
+  <button data-r="10,50">10–50</button>
+  <button data-r="50,100">50–100</button>
+  <button data-r="100,300">100–300</button>
+  <button data-r="500,1000">500–1000</button>
+  <button id="clearSel">Снять выделение</button>
+  <label>Скорость роста: <select id="speed"><option value="10">10 в сек</option><option value="30">30 в сек</option><option value="100">100 в сек</option><option value="300">300 в сек</option><option value="1000">1000 в сек</option></select></label>
 </div>
 
 <script type="module">
@@ -110,6 +121,7 @@ function buildTree(name, plays, mood) {
     tri(ring[0], ring[1], tip, color);
     tri(ring[1], ring[2], tip, color);
     tri(ring[2], ring[0], tip, color);
+    tri(ring[0], ring[2], ring[1], color); // основание: ветка объёмная
   };
 
   const H = (sp.h[0] + r() * (sp.h[1] - sp.h[0])) * (1 + 0.15 * Math.log10(1 + plays));
@@ -222,12 +234,22 @@ const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshSt
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
-const songs = new Map(); // название → { name, plays, mood, group, species }
+const songs = new Map();
+const selected = new Set(); // название → { name, plays, mood, group, species }
 
 function setSong(name, plays, mood, doLayout = true) {
   const old = songs.get(name);
   if (old) scene.remove(old.group);
   const { group, species } = buildTree(name, plays, mood);
+  if (old) group.position.copy(old.group.position);
+  const R = radiusOf(plays);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(R * 0.9, R * 1.05, 40),
+    new THREE.MeshBasicMaterial({ color: 0xffe066, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
+  ring.visible = selected.has(name);
+  group.add(ring);
+  group.userData.name = name;
+  group.userData.ring = ring;
   scene.add(group);
   songs.set(name, { name, plays, mood, group, species });
   if (doLayout) layout();
@@ -312,6 +334,69 @@ window.addEventListener('message', (e) => {
   if (d.type === 'bulk') { for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); }
 });
 if (embed) parent.postMessage({ type: 'ready' }, '*');
+
+// ================= УПРАВЛЕНИЕ ДЕРЕВЬЯМИ =================
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick(e) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObjects([...songs.values()].map(s => s.group), true)[0];
+  let o = hit ? hit.object : null;
+  while (o && !(o.userData && o.userData.name)) o = o.parent;
+  return o ? o.userData.name : null;
+}
+function reportChange(name, plays) { if (embed) parent.postMessage({ type: 'change', name, plays }, '*'); }
+function setSelected(name, on) {
+  const s = songs.get(name); if (!s) return;
+  s.group.userData.ring.visible = on;
+  if (on) selected.add(name); else selected.delete(name);
+}
+function setPlays(name, plays, relayout) {
+  const s = songs.get(name); if (!s) return;
+  setSong(name, plays, s.mood, relayout);
+  reportChange(name, plays);
+}
+
+let selectMode = false;
+$('selBtn').onclick = () => {
+  selectMode = !selectMode;
+  $('selBtn').textContent = 'Выделять деревья: ' + (selectMode ? 'вкл' : 'выкл');
+};
+$('clearSel').onclick = () => { for (const n of [...selected]) setSelected(n, false); };
+document.querySelectorAll('#bar [data-r]').forEach(b => b.onclick = () => {
+  const [min, max] = b.dataset.r.split(',').map(Number);
+  for (const n of [...selected]) setPlays(n, min + Math.floor(Math.random() * (max - min + 1)), false);
+  layout();
+});
+
+// удержание дерева — оно растёт; короткое нажатие — ввести число; в режиме выделения — отметить
+let hold = null;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  const name = pick(e); if (!name) return;
+  if (selectMode) { setSelected(name, !selected.has(name)); return; }
+  const s = songs.get(name);
+  hold = { name, start: performance.now(), startPlays: s.plays, plays: s.plays, acc: 0 };
+  controls.enabled = false; // не вращать камеру, пока растёт дерево
+  hold.timer = setInterval(() => {
+    hold.acc += Number($('speed').value) * 0.1;
+    const add = Math.floor(hold.acc);
+    if (add > 0) { hold.acc -= add; hold.plays += add; setPlays(hold.name, hold.plays, false); }
+  }, 100);
+}, { capture: true });
+addEventListener('pointerup', () => {
+  if (!hold) return;
+  clearInterval(hold.timer);
+  const h = hold; hold = null; controls.enabled = true;
+  if (h.plays === h.startPlays && performance.now() - h.start < 300) {
+    const v = prompt('Число прослушиваний для «' + h.name + '»', h.startPlays);
+    if (v !== null && v.trim() !== '' && Number.isFinite(Number(v))) setPlays(h.name, Math.max(0, Math.floor(Number(v))), true);
+  } else {
+    reportChange(h.name, h.plays);
+    layout();
+  }
+});
 </script>
 </body>
 </html>

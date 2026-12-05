@@ -84,6 +84,7 @@
     }
     window.addEventListener('message', (e) => {
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'ready') { forestReady = true; sendAll(); }
+      if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'change') { saveManual(e.data.name, e.data.plays); }
     });
     let moveMode = false;
     let selectMode = false;     // режим выделения: клик отмечает дерево
