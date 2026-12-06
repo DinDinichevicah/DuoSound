@@ -954,7 +954,7 @@ app.post('/plays', requireStatsAuth, async (req, res) => {
   }
 });
 
-// Сколько раз сыграна каждая песня (считаем только нормальные прослушивания: 30 сек или дослушано)
+// Сколько раз сыграна каждая песня (один скроббл после 30 секунд).
 app.get('/counts', requireStatsAuth, async (req, res) => {
   try {
     const result = req.duoSession
