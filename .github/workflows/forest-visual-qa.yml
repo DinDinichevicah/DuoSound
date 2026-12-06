@@ -6,6 +6,7 @@ on:
       - 'forest3d.html'
       - 'stats-server/**'
       - 'Dockerfile'
+      - '.github/workflows/**'
   push:
     branches:
       - main
