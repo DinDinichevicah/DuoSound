@@ -37,7 +37,7 @@ try {
           window.__forestReady = true;
         }
       });
-    <\\/script><iframe title="forest" src="${base}/forest3d.html?embed=1" style="width:1600px;height:1000px;border:0"></iframe></body></html>`;
+    </script><iframe title="forest" src="${base}/forest3d.html?embed=1" style="width:1600px;height:1000px;border:0"></iframe></body></html>`;
     await page.setContent(html, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__forestReady === true, null, { timeout: 30000 });
     await page.waitForTimeout(items.length > 1 ? 2500 : 900);
