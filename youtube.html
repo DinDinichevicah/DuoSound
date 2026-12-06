@@ -582,7 +582,13 @@
     $('backPlaylists').addEventListener('click', () => showPage('playlists'));
     window.addEventListener('message', (event) => {
       if (event.origin !== location.origin || !event.data) return;
+      if (event.data.type === 'duosound:play-video') { playVideo(event.data.id,event.data.title||'Видео',event.data.channel||''); }
+      if (event.data.type === 'duosound:play-track') {
+        const query=[event.data.title,event.data.artist].filter(Boolean).join(' ');
+        api('/api/search?q='+encodeURIComponent(query)).then(result=>{const first=(result.items||[])[0];if(first)playVideo(first.id,first.title,first.channel);else status('Не удалось найти эту песню на YouTube.');}).catch(error=>status('Поиск песни не удался: '+error.message));
+      }
       if (event.data.type === 'duosound:command') {
+        if (typeof event.data.action==='string' && event.data.action.startsWith('seek:')) { const seconds=Number(event.data.action.slice(5)); if(Number.isFinite(seconds)&&ytPlayer&&typeof ytPlayer.seekTo==='function')ytPlayer.seekTo(seconds,true); return; }
         const funcs = {toggle: 'pauseVideo', pause: 'pauseVideo', play: 'playVideo', next: 'nextVideo', previous: 'previousVideo'};
         if (ytPlayer && funcs[event.data.action]) {
           const func = event.data.action === 'toggle' && window.__duoYTPlaying ? 'pauseVideo' : event.data.action === 'toggle' ? 'playVideo' : funcs[event.data.action];
