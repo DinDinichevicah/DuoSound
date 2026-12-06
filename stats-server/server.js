@@ -460,7 +460,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
 
   try {
     const history = await pool.query(
-      \`SELECT track, artist, youtube_video_id,
+      `SELECT track, artist, youtube_video_id,
               COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
               MAX(started_at) AS last_played
        FROM plays
@@ -468,7 +468,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
        GROUP BY track, artist, youtube_video_id
        HAVING COUNT(*) FILTER (WHERE seconds_played >= 30) > 0
        ORDER BY plays DESC, last_played DESC
-       LIMIT 500\`,
+       LIMIT 500`,
       [userId]
     );
     const seeds = history.rows || [];
@@ -477,7 +477,6 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const parts = raw.split('|');
       return String(parts.length > 1 ? parts[parts.length - 1] : parts[0])
         .replace(/\s+—\s+.*$/, '')
-        .replace(/\s+-\s+[^-]+$/, '')
         .trim();
     };
     const isBlockedContent = value =>
@@ -511,11 +510,9 @@ app.get('/api/jam', requireSession, async (req, res) => {
     // Build a weighted taste profile from the whole listening history.
     const artistWeights = new Map();
     const termWeights = new Map();
-    const heardVideoIds = new Set();
     for (const row of musicSeeds) {
       const artistName = String(row.artist || '').trim();
       const plays = Math.max(1, Number(row.plays || 1));
-      if (row.youtube_video_id) heardVideoIds.add(String(row.youtube_video_id));
       if (artistName && !String(row.track || '').includes('|') && !isBlockedContent(artistName)) {
         artistWeights.set(artistName, (artistWeights.get(artistName) || 0) + plays);
       }
