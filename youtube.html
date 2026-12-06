@@ -339,13 +339,15 @@
         150: 'Автор запретил воспроизведение этого видео на сторонних сайтах.',
         153: 'YouTube не получил данные об источнике страницы. Обнови страницу и попробуй снова.'
       };
-      diag('YOUTUBE_ERROR_DETAIL', {code:event.data, message:messages[event.data] || 'unknown'});\n      status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Можно открыть ролик напрямую на YouTube.');
+      diag('YOUTUBE_ERROR_DETAIL', {code:event.data, message:messages[event.data] || 'unknown'});
+      status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Можно открыть ролик напрямую на YouTube.');
     }
     window.onYouTubeIframeAPIReady = function () {
       diag('YOUTUBE_IFRAME_API_READY');
       ytApiReady = true;
       if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
-      diag('PLAYER_CONSTRUCTOR_START', {api:typeof YT, playerState:ytPlayerReady});\n      ytPlayer = new YT.Player('youtubeFrame', {
+      diag('PLAYER_CONSTRUCTOR_START', {api:typeof YT, playerState:ytPlayerReady});
+      ytPlayer = new YT.Player('youtubeFrame', {
         playerVars: {
           enablejsapi: 1,
           origin: location.origin,
@@ -369,7 +371,9 @@
         }
       });
     };
-    $('youtubeFrame').addEventListener('load', () => diag('PLAYER_IFRAME_LOAD', {src:$('youtubeFrame').src}));\n    $('youtubeFrame').addEventListener('error', () => diag('PLAYER_IFRAME_ERROR'));\n    function runYoutubeAction(action) {
+    $('youtubeFrame').addEventListener('load', () => diag('PLAYER_IFRAME_LOAD', {src:$('youtubeFrame').src}));
+    $('youtubeFrame').addEventListener('error', () => diag('PLAYER_IFRAME_ERROR'));
+    function runYoutubeAction(action) {
       if (!ytApiReady || !ytPlayerReady || !ytPlayer) {
         pendingYoutubeAction = action;
         status('Подключаем YouTube-плеер…');
