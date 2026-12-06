@@ -170,7 +170,12 @@
           if(forest&&forest.contentWindow)forest.contentWindow.postMessage(data,location.origin);
         }
         if(data.type==='duosound:track'){
-          activeSource=data.source; playbackState='playing'; updateToggle();
+          activeSource=data.source;
+          playbackState='playing';
+          titleNode.textContent=data.title||'Без названия';
+          subtitleNode.textContent=data.artist||(data.source==='local'?'Локальный файл':'YouTube');
+          hintNode.textContent='Воспроизведение';
+          updateToggle();
           pauseOther(data.source);
           const track={source:data.source,id:String(data.id),title:data.title||'Без названия',artist:data.artist||'',duration:0,metadata:{}};
           try{
@@ -180,8 +185,16 @@
             }
           }catch(error){hintNode.textContent='Не удалось синхронизировать трек';}
         }
-        if(data.type==='duosound:state'){playbackState=data.state==='playing'?'playing':'paused';updateToggle();if(musicCore)musicCore.setPlaybackState(playbackState,{source:data.source});}
-        if(data.type==='duosound:progress'&&musicCore)musicCore.updateProgress(data.position,data.duration);
+        if(data.type==='duosound:state'&&data.source===activeSource){
+          playbackState=data.state==='playing'?'playing':'paused';
+          hintNode.textContent=playbackState==='playing'?'Воспроизведение':'Пауза';
+          updateToggle();
+          if(musicCore)musicCore.setPlaybackState(playbackState,{source:data.source});
+        }
+        if(data.type==='duosound:progress'&&data.source===activeSource){
+          if(musicCore)musicCore.updateProgress(data.position,data.duration);
+          if(data.duration)hintNode.textContent=Math.floor(data.position)+' / '+Math.floor(data.duration)+' сек';
+        }
       });
     })();
   </script>
