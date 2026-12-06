@@ -14,7 +14,7 @@ for (const file of files) {
     const source = match[2] || '';
     if (/\bsrc\s*=/.test(attrs) || /type\s*=\s*["']importmap["']/i.test(attrs) || !source.trim()) continue;
     const parseable = source.replace(/^\s*import\s+.*?;\s*$/gm, '');
-    new vm.Script('(async function(){\\n' + parseable + '\\n})', { filename: file + ':inline-script-' + (++index) });
+    new vm.Script('(async function(){\n' + parseable + '\n})', { filename: file + ':inline-script-' + (++index) });
     checked++;
   }
 }
