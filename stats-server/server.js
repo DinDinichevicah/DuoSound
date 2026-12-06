@@ -811,8 +811,7 @@ app.get('/api/friends/:username/forest', requireSession, async (req, res) => {
     }
     const tracks = await pool.query(
       `SELECT track, artist,
-              COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
-              COALESCE(SUM(seconds_played),0)::bigint AS seconds_listened
+              COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
        FROM plays WHERE google_id=$1 GROUP BY track,artist ORDER BY plays DESC,track ASC`,
       [friendId]
     );
@@ -827,24 +826,22 @@ app.get('/api/insights', requireSession, async (req, res) => {
     const id = req.duoSession.google_id;
     const [summary, topTracks, activity] = await Promise.all([
       pool.query(
-        `SELECT COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
-                COALESCE(SUM(seconds_played), 0)::bigint AS seconds_listened,
+        `SELECT COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
                 COUNT(DISTINCT track)::int AS unique_tracks,
                 COUNT(DISTINCT artist)::int AS unique_artists
          FROM plays WHERE google_id = $1`, [id]
       ),
       pool.query(
         `SELECT track, artist,
-                COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
-                COALESCE(SUM(seconds_played), 0)::bigint AS seconds_listened
-         FROM plays WHERE google_id = $1
+                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
+                FROM plays WHERE google_id = $1
          GROUP BY track, artist
-         ORDER BY plays DESC, seconds_listened DESC, track ASC
+         ORDER BY plays DESC, track ASC
          LIMIT 100`, [id]
       ),
       pool.query(
         `SELECT date_trunc('day', started_at)::date AS day,
-                COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
                 COALESCE(SUM(seconds_played), 0)::bigint AS seconds_listened
          FROM plays WHERE google_id = $1 AND started_at >= now() - interval '365 days'
          GROUP BY 1 ORDER BY 1 ASC`, [id]
@@ -870,14 +867,13 @@ app.get('/api/insights/track', requireSession, async (req, res) => {
     const id = req.duoSession.google_id;
     const [summary, history] = await Promise.all([
       pool.query(
-        `SELECT COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
-                COALESCE(SUM(seconds_played),0)::bigint AS seconds_listened
+        `SELECT COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
          FROM plays WHERE google_id=$1 AND track=$2 AND ($3='' OR artist=$3)`,
         [id, track, artist]
       ),
       pool.query(
         `SELECT date_trunc('day',started_at)::date AS day,
-                COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
                 COALESCE(SUM(seconds_played),0)::bigint AS seconds_listened
          FROM plays WHERE google_id=$1 AND track=$2 AND ($3='' OR artist=$3)
            AND started_at >= now() - interval '365 days'
@@ -893,7 +889,7 @@ app.get('/api/insights/track', requireSession, async (req, res) => {
 // Forest contents, track history and listening-time details are not exposed here.
 app.get('/api/leaderboard', async (req, res) => {
   const scope = req.query.scope === 'friends' ? 'friends' : 'global';
-  const metric = req.query.metric === 'time' ? 'time' : 'plays';
+  
   try {
     let result;
     if (scope === 'friends') {
@@ -910,7 +906,6 @@ app.get('/api/leaderboard', async (req, res) => {
          )
          SELECT p.display_name,
                 COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays,
-                COALESCE(SUM(pl.seconds_played),0)::bigint AS seconds_listened
          FROM members m JOIN user_profiles p ON p.google_id=m.google_id
          LEFT JOIN plays pl ON pl.google_id=m.google_id
          GROUP BY p.google_id,p.display_name
@@ -930,7 +925,7 @@ app.get('/api/leaderboard', async (req, res) => {
                   p.display_name ASC LIMIT 100`, [metric]
       );
     }
-    res.json({ scope, metric, items: result.rows.map(({ display_name, plays, seconds_listened }, index) => ({ rank:index+1, display_name, plays, seconds_listened })) });
+    res.json({ scope, items: result.rows.map(({ display_name, plays }, index) => ({ rank:index+1, display_name, plays })) });
   } catch (error) {
     console.error('Leaderboard failed:', error.message);
     res.status(500).json({ error: 'leaderboard_failed' });
@@ -949,18 +944,19 @@ app.post('/plays', requireStatsAuth, async (req, res) => {
     return res.status(400).json({ error: 'bad_input', message: 'Track, artist, valid start time and non-negative listening seconds are required.' });
   }
   try {
+    const counted = seconds >= 30;
     const result = await pool.query(
       `INSERT INTO plays (track, artist, started_at, seconds_played, finished, event_id, google_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       VALUES ($1, $2, $3, $4, false, $5, $6)
        ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING
        RETURNING id`,
-      [safeTrack, safeArtist, started.toISOString(), Math.round(seconds), Boolean(finished), eventId, req.duoSession?.google_id || null]
+      [safeTrack, safeArtist, started.toISOString(), counted ? 30 : 0, eventId, req.duoSession?.google_id || null]
     );
     res.json({
       ok: true,
       id: result.rows[0]?.id || null,
       duplicate: result.rowCount === 0,
-      counted: seconds >= 30 || Boolean(finished)
+      counted
     });
   } catch (error) {
     console.error('Play statistics write failed:', error.message);
@@ -973,13 +969,13 @@ app.get('/counts', requireStatsAuth, async (req, res) => {
   try {
     const result = req.duoSession
       ? await pool.query(
-          `SELECT track, COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays
+          `SELECT track, COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
            FROM plays WHERE google_id = $1 GROUP BY track`, [req.duoSession.google_id]
         )
       : await pool.query(
           `SELECT n.track AS track, COALESCE(m.plays, c.plays, 0) AS plays
            FROM (SELECT track FROM tracks UNION SELECT track FROM plays) n
-           LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track) c ON c.track = n.track
+           LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 GROUP BY track) c ON c.track = n.track
            LEFT JOIN manual_counts m ON m.track = n.track`
         );
     const out = {};
