@@ -23,7 +23,7 @@
     .view iframe{width:100%;height:100%;border:0;background:var(--bg)}
     .playerbar{grid-column:2;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 24px;border-top:1px solid var(--line);background:#171922}
     .player-meta{min-width:0}.player-meta strong{display:block;font-size:13px}.player-meta span{display:block;color:var(--muted);font-size:11px}
-    .player-center{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}.pulse{width:7px;height:7px;border-radius:50%;background:var(--accent2);box-shadow:0 0 12px var(--accent2)}
+    .player-center{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}.player-controls{display:flex;align-items:center;gap:8px}.player-controls button{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:8px 12px}.player-controls button#togglePlayback{background:var(--accent);color:#17131d;font-weight:800;border:0}.player-controls button:disabled{opacity:.35;cursor:not-allowed}.pulse{width:7px;height:7px;border-radius:50%;background:var(--accent2);box-shadow:0 0 12px var(--accent2)}
     .player-right{font-size:11px;color:var(--muted);text-align:right}
     @media(max-width:760px){.app{grid-template-columns:1fr;grid-template-rows:62px minmax(0,1fr) 68px}aside{grid-row:1;grid-column:1;flex-direction:row;align-items:center;padding:8px 12px;border-right:0;border-bottom:1px solid var(--line);gap:10px}.brand{font-size:20px;padding:0 6px}.side-note,.eyebrow{display:none}.nav{display:flex;flex:1;overflow:auto}.nav button{width:auto;white-space:nowrap;padding:9px 10px}.ico{width:auto}.topbar{height:48px;padding:0 14px}.playerbar{grid-column:1;padding:9px 14px}.player-right{display:none}.player-center{font-size:11px}}
     @media(max-width:430px){.nav button{font-size:12px;gap:6px}.nav .ico{font-size:15px}.player-center{display:none}}
@@ -54,9 +54,9 @@
       </div>
     </main>
     <footer class="playerbar">
-      <div class="player-meta"><strong>DuoSound</strong><span>Единая музыкальная система · первый этап интеграции</span></div>
-      <div class="player-center"><span class="pulse"></span><span id="playbackHint">Разделы работают внутри одного приложения</span></div>
-      <div class="player-right">Переключение вкладок не перезагружает плееры</div>
+      <div class="player-meta"><strong id="nowPlayingTitle">Ничего не воспроизводится</strong><span id="nowPlayingArtist">Выбери трек в Музыке или YouTube</span></div>
+      <div class="player-controls"><button type="button" id="previousTrack" title="Предыдущий трек">⏮</button><button type="button" id="togglePlayback" title="Воспроизвести или поставить на паузу">▶</button><button type="button" id="nextTrack" title="Следующий трек">⏭</button></div>
+      <div class="player-center"><span class="pulse"></span><span id="playbackHint">Готов к воспроизведению</span></div>
     </footer>
   </div>
   <script src="/music-core.js"></script>
@@ -82,8 +82,16 @@
       const musicCore = window.DuoMusicCore;
       const musicFrame = document.getElementById('musicFrame');
       const youtubeFrame = document.getElementById('youtubeFrame');
-      const titleNode = document.querySelector('.player-meta strong');
-      const subtitleNode = document.querySelector('.player-meta span');
+      const titleNode = document.getElementById('nowPlayingTitle');
+      const subtitleNode = document.getElementById('nowPlayingArtist');
+      const toggleButton = document.getElementById('togglePlayback');
+      let activeSource = null;
+      let playbackState = 'paused';
+      function updateToggle(){toggleButton.textContent=playbackState==='playing'?'Ⅱ':'▶';toggleButton.setAttribute('aria-label',playbackState==='playing'?'Пауза':'Воспроизвести');}
+      function command(action){if(!activeSource)return;sendTo(activeSource,{type:'duosound:command',action});}
+      toggleButton.addEventListener('click',()=>command('toggle'));
+      document.getElementById('nextTrack').addEventListener('click',()=>command('next'));
+      document.getElementById('previousTrack').addEventListener('click',()=>command('previous'));
       const hintNode = document.getElementById('playbackHint');
       function sendTo(source, message) {
         const frame = source === 'local' ? musicFrame : youtubeFrame;
@@ -98,8 +106,8 @@
           titleNode.textContent = track.title;
           subtitleNode.textContent = track.artist || (track.source === 'local' ? 'Локальный файл' : 'YouTube');
         });
-        musicCore.subscribe('play', () => { hintNode.textContent = 'Воспроизведение'; });
-        musicCore.subscribe('pause', () => { hintNode.textContent = 'Пауза'; });
+        musicCore.subscribe('play', () => { hintNode.textContent = 'Воспроизведение'; playbackState='playing'; updateToggle(); });
+        musicCore.subscribe('pause', () => { hintNode.textContent = 'Пауза'; playbackState='paused'; updateToggle(); });
         musicCore.subscribe('progress', event => {
           const p = event.detail;
           hintNode.textContent = p.duration ? Math.floor(p.position) + ' / ' + Math.floor(p.duration) + ' сек' : 'Воспроизведение';
@@ -110,6 +118,7 @@
         const data=event.data;
         if(data.type==='duosound:navigate'&&views[data.view])activate(data.view);
         if(data.type==='duosound:track'){
+          activeSource=data.source; playbackState='playing'; updateToggle();
           pauseOther(data.source);
           const track={source:data.source,id:String(data.id),title:data.title||'Без названия',artist:data.artist||'',duration:0,metadata:{}};
           try{
@@ -119,7 +128,7 @@
             }
           }catch(error){hintNode.textContent='Не удалось синхронизировать трек';}
         }
-        if(data.type==='duosound:state'&&musicCore)musicCore.setPlaybackState(data.state==='playing'?'playing':'paused',{source:data.source});
+        if(data.type==='duosound:state'){playbackState=data.state==='playing'?'playing':'paused';updateToggle();if(musicCore)musicCore.setPlaybackState(playbackState,{source:data.source});}
         if(data.type==='duosound:progress'&&musicCore)musicCore.updateProgress(data.position,data.duration);
       });
     })();
