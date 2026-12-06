@@ -967,7 +967,7 @@ app.post('/plays', requireSession, async (req, res) => {
        SELECT $1, $2, $3, $4, false, $5, $6
        WHERE NOT EXISTS (
          SELECT 1 FROM plays
-         WHERE google_id = $6 AND track = $1 AND created_at > now() - interval '30 seconds'
+         WHERE google_id = $6 AND track = $1 AND seconds_played >= 30 AND created_at > now() - interval '30 seconds'
        )
        ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING
        RETURNING id`,
@@ -978,7 +978,7 @@ app.post('/plays', requireSession, async (req, res) => {
       id: result.rows[0]?.id || null,
       duplicate: result.rowCount === 0,
       counted: counted && result.rowCount > 0,
-      throttled: counted && result.rowCount === 0 && !eventId
+      throttled: counted && result.rowCount === 0
     });
   } catch (error) {
     console.error('Play statistics write failed:', error.message);
