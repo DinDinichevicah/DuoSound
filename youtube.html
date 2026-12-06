@@ -65,16 +65,33 @@
     async function loadPreferences() {
       try {
         preferences = await api('/api/preferences');
+        preferences.musicChannels = Array.isArray(preferences.musicChannels) ? preferences.musicChannels : [];
         $('regionSelect').value = preferences.region || 'FI';
         renderMusicChannels();
-      } catch (_) { /* настройки доступны после входа */ }
+        return true;
+      } catch (error) {
+        status('Не удалось загрузить настройки каналов: ' + error.message + '. Проверь вход через Google.');
+        return false;
+      }
     }
-    async function savePreferences() {
+    async function savePreferences(nextPreferences = preferences) {
       try {
-        preferences = await api('/api/preferences', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(preferences) });
+        const saved = await api('/api/preferences', {
+          method:'PUT',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(nextPreferences)
+        });
+        preferences = {
+          region: saved.region || nextPreferences.region || 'FI',
+          musicChannels: Array.isArray(saved.musicChannels) ? saved.musicChannels : []
+        };
         renderMusicChannels();
         status('Настройки сохранены в твоём профиле DuoSound.');
-      } catch (error) { status('Не удалось сохранить настройки: ' + error.message); }
+        return true;
+      } catch (error) {
+        status('Не удалось сохранить настройки: ' + error.message + '. Выбор не отмечен как сохранённый.');
+        return false;
+      }
     }
     $('regionSelect').addEventListener('change', async () => {
       preferences.region = $('regionSelect').value;
@@ -90,10 +107,13 @@
       const channels = window.__duoSubscriptions || [];
       selected.forEach(id => {
         const channel = channels.find(item => item.id === id);
-        if (!channel) return;
         const item = document.createElement('div'); item.className='channel';
-        item.innerHTML = '<img src="' + escapeAttr(channel.thumbnail) + '" alt=""><strong>' + escapeHtml(channel.title) + '</strong>';
-        item.addEventListener('click', () => loadChannelVideos(channel));
+        if (channel) {
+          item.innerHTML = '<img src="' + escapeAttr(channel.thumbnail) + '" alt=""><strong>' + escapeHtml(channel.title) + '</strong>';
+          item.addEventListener('click', () => loadChannelVideos(channel));
+        } else {
+          item.textContent = 'Канал сохранён · ' + id;
+        }
         host.appendChild(item);
       });
       if (!selected.length) host.innerHTML = '<div class="empty">Пока не выбрано ни одного канала.</div>';
@@ -345,6 +365,7 @@
     $('refreshPlaylists').addEventListener('click', loadPlaylists);
     $('backPlaylists').addEventListener('click', () => { showPage('playlists'); loadPlaylists(); });
     async function loadSubscriptions() {
+      await loadPreferences();
       $('subscriptionsGrid').innerHTML = '<div class="empty">Загрузка подписок...</div>';
       try {
         const result = await api('/api/subscriptions');
@@ -359,9 +380,15 @@
           item.querySelector('.toggle-channel').addEventListener('click', async () => {
             const ids = new Set(preferences.musicChannels || []);
             if (ids.has(channel.id)) ids.delete(channel.id); else ids.add(channel.id);
-            preferences.musicChannels = Array.from(ids);
-            await savePreferences();
-            item.querySelector('.toggle-channel').textContent = ids.has(channel.id) ? '✓ Выбран' : '+ В музыку';
+            const next = { ...preferences, musicChannels: Array.from(ids) };
+            const button = item.querySelector('.toggle-channel');
+            button.disabled = true;
+            button.textContent = 'Сохраняю…';
+            const saved = await savePreferences(next);
+            button.disabled = false;
+            button.textContent = (preferences.musicChannels || []).includes(channel.id) ? '✓ Выбран' : '+ В музыку';
+            if (!saved) return;
+            renderMusicChannels();
           });
           $('subscriptionsGrid').appendChild(item);
         });
