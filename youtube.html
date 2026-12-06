@@ -50,9 +50,14 @@
       <section id="playerPage" class="hidden"><h1>Видеоплеер</h1><div class="urlbar"><input id="playerUrl" placeholder="Ссылка или ID видео YouTube"><button class="primary" id="playUrlBtn">Воспроизвести</button></div><div class="player-wrap"><div><iframe class="video" id="youtubeFrame" title="YouTube player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div></div><div><h2 class="section-title" style="margin-top:0">Как это работает</h2><p class="muted">DuoSound использует официальный встроенный YouTube-плеер. Вход в Google нужен для доступа к твоим плейлистам и подпискам.</p><p class="muted">Некоторые видео могут запрещать воспроизведение на сторонних сайтах — тогда открой их на YouTube.</p></div></div></section>
       <section id="localPage" class="hidden"><h1>Локальные аудиофайлы</h1><input type="file" id="picker" accept="audio/*,.flac" multiple><ul id="localList"></ul><audio id="localPlayer" controls style="width:100%"></audio></section>
       <div class="status" id="status"></div>
+      <details id="diagnostics" style="margin-top:14px;background:#17171d;border:1px solid #383842;border-radius:12px;padding:12px;color:#ddd">
+        <summary style="cursor:pointer;font-weight:700">Диагностика YouTube · открыть логи</summary>
+        <div style="display:flex;gap:8px;margin:10px 0"><button class="ghost" id="copyDiagnostics" type="button">Скопировать логи</button><button class="ghost" id="clearDiagnostics" type="button">Очистить</button></div>
+        <pre id="diagnosticLog" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font:11px/1.5 ui-monospace,monospace;color:#c9d4e8;margin:0">Инициализация диагностики…</pre>
+      </details>
     </main>
   </div>
-  <script async src="https://www.youtube.com/iframe_api"></script>
+  <script async id="youtubeApiScript" src="https://www.youtube.com/iframe_api" onerror="window.__duoYTScriptError='script element error'"></script>
   <script>
     // Website and API share one origin; relative paths keep deployment portable.
     const API = window.DUOSOUND_API_URL || '';
@@ -129,7 +134,31 @@
         renderVideos($('searchGrid'), result.items || []);
       } catch (error) { $('searchGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>'; }
     }
-    function status(message) { statusBox.textContent = message || ''; }
+    const diagnosticLog = $('diagnosticLog');
+    const diagnosticEntries = [];
+    function diag(message, data) {
+      const suffix = data === undefined ? '' : ' ' + (typeof data === 'string' ? data : JSON.stringify(data));
+      const line = new Date().toISOString() + ' | ' + message + suffix;
+      diagnosticEntries.push(line);
+      if (diagnosticEntries.length > 250) diagnosticEntries.shift();
+      if (diagnosticLog) diagnosticLog.textContent = diagnosticEntries.join('\n');
+      console.info('[DuoSound diagnostic]', line);
+    }
+    function status(message) { statusBox.textContent = message || ''; if (message) diag('STATUS', message); }
+    $('copyDiagnostics').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(diagnosticEntries.join('\n')); status('Логи скопированы.'); }
+      catch (_) { status('Не удалось скопировать автоматически — выдели текст в блоке логов.'); }
+    });
+    $('clearDiagnostics').addEventListener('click', () => { diagnosticEntries.length = 0; if (diagnosticLog) diagnosticLog.textContent = ''; diag('LOG CLEARED'); });
+    window.addEventListener('error', event => diag('WINDOW_ERROR', {message:event.message, source:event.filename, line:event.lineno, column:event.colno}));
+    window.addEventListener('unhandledrejection', event => diag('UNHANDLED_REJECTION', String(event.reason?.stack || event.reason)));
+    window.addEventListener('online', () => diag('NETWORK_ONLINE'));
+    window.addEventListener('offline', () => diag('NETWORK_OFFLINE'));
+    diag('PAGE_INIT', {href:location.href, origin:location.origin, online:navigator.onLine, userAgent:navigator.userAgent});
+    if (window.__duoYTScriptError) diag('YOUTUBE_API_SCRIPT_ERROR', window.__duoYTScriptError);
+    const youtubeApiScript = $('youtubeApiScript');
+    youtubeApiScript?.addEventListener('load', () => diag('YOUTUBE_API_SCRIPT_LOAD_EVENT'));
+    youtubeApiScript?.addEventListener('error', () => diag('YOUTUBE_API_SCRIPT_ERROR_EVENT', {src:youtubeApiScript.src}));
     async function api(path, options = {}) {
       const response = await fetch(API + path, { credentials: 'include', ...options });
       const data = await response.json().catch(() => ({}));
@@ -245,7 +274,7 @@
       session.reporting=true;
       flushYoutubeOutbox();
     }
-    window.addEventListener('online',flushYoutubeOutbox);
+    window.addEventListener('online',flushYoutubeOutbox);\n    diag('PLAYER_DIAGNOSTICS_READY');
     flushYoutubeOutbox();
     function finishYoutubeSession(finished = false) {
       if (!youtubeSession) return;
@@ -271,6 +300,7 @@
       };
       youtubeSession.playingSince = Date.now();
       window.__duoYTPlaying = true;
+      diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});
       window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' }, location.origin);
     }
     function onYoutubeStateChange(event) {
@@ -309,11 +339,14 @@
         150: 'Автор запретил воспроизведение этого видео на сторонних сайтах.',
         153: 'YouTube не получил данные об источнике страницы. Обнови страницу и попробуй снова.'
       };
+      diag('YOUTUBE_ERROR_DETAIL', {code:event.data, message:messages[event.data] || 'unknown'});
       status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Можно открыть ролик напрямую на YouTube.');
     }
     window.onYouTubeIframeAPIReady = function () {
+      diag('YOUTUBE_IFRAME_API_READY');
       ytApiReady = true;
       if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
+      diag('PLAYER_CONSTRUCTOR_START', {api:typeof YT, playerState:ytPlayerReady});
       ytPlayer = new YT.Player('youtubeFrame', {
         playerVars: {
           enablejsapi: 1,
@@ -323,20 +356,23 @@
           rel: 0
         },
         events: {
-          onReady: () => {
+          onReady: (event) => {
             ytPlayerReady = true;
+            diag('PLAYER_ON_READY', {video:event.target?.getVideoData?.() || null});
             if (pendingYoutubeAction) {
               const action = pendingYoutubeAction;
               pendingYoutubeAction = null;
               try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
             }
           },
-          onStateChange: onYoutubeStateChange,
-          onError: onYoutubeError,
-          onAutoplayBlocked: () => status('Браузер заблокировал автозапуск. Нажми ▶ внутри окна YouTube.')
+          onStateChange: (event) => { diag('PLAYER_STATE_CHANGE', {state:event.data, video:event.target?.getVideoData?.() || null}); onYoutubeStateChange(event); },
+          onError: (event) => { diag('PLAYER_ERROR', {code:event.data}); onYoutubeError(event); },
+          onAutoplayBlocked: () => { diag('AUTOPLAY_BLOCKED'); status('Браузер заблокировал автозапуск. Нажми ▶ внутри окна YouTube.'); }
         }
       });
     };
+    $('youtubeFrame').addEventListener('load', () => diag('PLAYER_IFRAME_LOAD', {src:$('youtubeFrame').src}));
+    $('youtubeFrame').addEventListener('error', () => diag('PLAYER_IFRAME_ERROR'));
     function runYoutubeAction(action) {
       if (!ytApiReady || !ytPlayerReady || !ytPlayer) {
         pendingYoutubeAction = action;
@@ -344,7 +380,11 @@
         if (!youtubeApiTimeout) {
           youtubeApiTimeout = setTimeout(() => {
             youtubeApiTimeout = null;
-            if (!ytApiReady || !ytPlayerReady) status('YouTube-плеер не загрузился. Проверь блокировщик рекламы/сети и обнови страницу.');
+            if (!ytApiReady || !ytPlayerReady) {
+              const script = $('youtubeApiScript');
+              diag('PLAYER_STARTUP_TIMEOUT', {apiReady:ytApiReady, playerReady:ytPlayerReady, scriptExists:!!script, scriptSrc:script?.src, ytGlobal:!!window.YT, iframeSrc:$('youtubeFrame')?.src || '', online:navigator.onLine, referrer:document.referrer});
+              status('YouTube-плеер не загрузился. Открой «Диагностика YouTube» ниже и скопируй логи.');
+            }
           }, 12000);
         }
         return;
