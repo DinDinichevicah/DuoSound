@@ -6,7 +6,7 @@ DuoSound is served from one Node/Express origin and uses one unified application
 
 - `app.html` owns navigation, the persistent playback bar, and account status.
 - `youtube.html` owns YouTube discovery, Google account library access, and the official YouTube IFrame player.
-- `index.html` owns local-file playback, listening statistics, and the bridge to the 3D forest.
+- `index.html` owns local-file playback, scrobble statistics, and the bridge to the 3D forest.
 - `forest3d.html` owns the Three.js forest scene and receives `bulk`, `upsert`, and `now-playing` messages.
 - `music-core.js` provides the shared source-neutral track and playback event contract.
 - `stats-server/server.js` serves the website, OAuth, YouTube Data API routes, and PostgreSQL-backed persistence.
@@ -22,7 +22,8 @@ The unified shell displays whether a Google account is signed in and provides lo
 ## Persistence contract
 
 - Google account preferences (`region`, `music_channels`) are stored in `account_preferences`.
-- Listening events, registered track names, and manual play-count overrides are stored in PostgreSQL.
+- Scrobble events, registered track names, and manual play-count overrides are stored in PostgreSQL.
+- A scrobble is counted only after at least 30 seconds; DuoSound does not claim to measure total listening time across external platforms. The legacy seconds column is retained for database compatibility but new events store only a 30-second threshold marker or zero.
 - YouTube and local listening writes are queued in browser local storage and retried after transient failures.
 - Listening events carry an idempotency key so retrying a request cannot count the same event twice.
 - Manual forest growth is written once when the user releases the tree, not on every animation tick.

@@ -16,6 +16,8 @@
   #tip { position: fixed; display: none; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; pointer-events: none; z-index: 4; }
   #box { position: fixed; display: none; border: 1px dashed #ffe066; background: rgba(255,224,102,.15); pointer-events: none; z-index: 3; }
   #bar button, #bar select { padding: 6px; border-radius: 6px; border: 0; }
+  /* The embedded forest is a clean immersive view; keep developer controls only on standalone page. */
+  body.embed #ui, body.embed #bar, body.embed #help { display: none !important; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -25,6 +27,7 @@
 </script>
 </head>
 <body>
+<script>if (new URLSearchParams(location.search).get("embed") === "1") document.body.classList.add("embed");</script>
 <div id="ui">
   <input id="name" placeholder="название песни" size="22">
   <input id="plays" type="number" min="0" value="100" style="width:90px">
