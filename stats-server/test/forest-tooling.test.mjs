@@ -57,6 +57,11 @@ test('YouTube playback creates and highlights the matching forest tree', () => {
   assert.ok(server.includes("SELECT track FROM tracks UNION SELECT track FROM plays"));
   assert.ok(server.includes("WHERE seconds_played >= 30"));
   assert.ok(!server.includes("seconds_played >= 30 OR finished"));
+  assert.ok(server.includes('const counted = seconds >= 30;'));
+  assert.ok(server.includes('counted ? 30 : 0'));
+  assert.ok(server.includes('VALUES ($1, $2, $3, $4, false, $5, $6)'));
+  assert.ok(!server.includes('seconds_listened'));
+  assert.ok(!appShell.includes('Время прослушивания'));
 });
 
 
