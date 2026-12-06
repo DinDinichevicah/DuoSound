@@ -92,9 +92,11 @@
     .queue-row>span{min-width:0;flex:1}.queue-row b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
     .queue-row img{flex:0 0 84px}
     #youtubeQueue{max-height:46vh;overflow:auto}#relatedAsideGrid{max-height:46vh;overflow:auto}
-    body.embed main{padding-bottom:120px}
+    body.embed main{padding-bottom:28px}
     body.embed .player-tabs{position:static;background:none;backdrop-filter:none;margin:14px 0 10px}
-    body.embed>.top .brand{display:none}body.embed>.top{height:52px;justify-content:flex-end}
+    body.embed>.top{display:none!important}body.embed .layout{min-height:100vh}
+    body.embed .video{width:min(100%,max(420px,calc((100vh - 300px)*16/9)))}
+    .nav .ico{display:grid;place-items:center}.nav .ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   </style>
 </head>
 <body><script>if(new URLSearchParams(location.search).get("embed")==="1")document.body.classList.add("embed");</script>
@@ -105,9 +107,9 @@
   </header>
   <div class="layout">
     <aside><nav class="nav">
-      <button class="active" data-page="player"><span class="ico">▶</span>Плеер</button>
-      <button data-page="subscriptions"><span class="ico">◉</span>Подписки</button>
-      <button data-page="playlists"><span class="ico">▤</span>Плейлисты</button>
+      <button class="active" data-page="player"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/></svg></span>Плеер</button>
+      <button data-page="subscriptions"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17h12l-1.6-2.4V10a4.4 4.4 0 0 0-8.8 0v4.6z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></span>Подписки</button>
+      <button data-page="playlists"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11M4 12h11M4 17h6"/><path d="M19 8v8.5"/><circle cx="17" cy="16.5" r="2"/></svg></span>Плейлисты</button>
     </nav></aside>
     <main>
       <section id="homePage">
@@ -375,6 +377,7 @@
       const video = ytPlayer.getVideoData() || {};
       const id = video.video_id || '';
       if (!id) return;
+      if (id !== currentVideoId) { currentVideoId = id; $('nowTitle').textContent = video.title || $('nowTitle').textContent; $('nowChannel').textContent = video.author || ''; try{persistPlayback();publishQueue();}catch(_){} }
       if (youtubeSession && youtubeSession.id !== id) finishYoutubeSession(false);
       if (!youtubeSession) youtubeSession = {
         id, title: video.title || $('nowTitle').textContent || 'YouTube video',
@@ -411,6 +414,14 @@
         finishYoutubeSession(true);
         window.__duoYTPlaying = false;
         window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
+        try {
+          const loaded = ytPlayer.getPlaylist && ytPlayer.getPlaylist();
+          if (!loaded || !loaded.length) {
+            const at = youtubeQueue.findIndex(v => v.id === currentVideoId);
+            const next = at >= 0 ? youtubeQueue[at + 1] : null;
+            if (next) setTimeout(() => playVideo(next.id, next.title, next.channel), 300);
+          }
+        } catch (_) {}
       }
     }
     function onYoutubeError(event) {
@@ -529,7 +540,9 @@
       $('nowChannel').textContent = channel;
       $('playerUrl').value = 'https://www.youtube.com/watch?v=' + id;
       showPage('player');
-      runYoutubeAction(() => ytPlayer.loadVideoById({ videoId: id }));
+      const queueIds = youtubeQueue.map(v => v.id).filter(Boolean);
+      const queueStart = queueIds.indexOf(id);
+      runYoutubeAction(() => queueIds.length > 1 && queueStart >= 0 ? ytPlayer.loadPlaylist({ playlist: queueIds, index: queueStart }) : ytPlayer.loadVideoById({ videoId: id }));
     }
     function extractVideoId(value) {
       const input = String(value || '').trim();

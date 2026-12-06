@@ -30,30 +30,43 @@
     .player-right{font-size:11px;color:var(--muted);text-align:right}.player-expand{border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#282431;color:var(--text)}.playerbar{cursor:pointer}.playerbar button,.playerbar input{cursor:pointer}.player-modal{position:fixed;z-index:1000;inset:0;background:#08090deF;backdrop-filter:blur(18px);display:none;align-items:flex-end;justify-content:center;padding:24px}.player-modal.open{display:flex}.player-sheet{width:min(900px,100%);max-height:90vh;overflow:auto;border:1px solid #554366;border-radius:24px;background:linear-gradient(145deg,#262130,#151720);padding:24px;box-shadow:0 25px 100px #0009}.player-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.player-sheet h2{margin:8px 0}.player-sheet .large-controls{display:flex;justify-content:center;gap:12px;margin:18px}.player-sheet .large-controls button{border:1px solid var(--line);border-radius:14px;padding:12px 18px;background:#30283b;color:var(--text)}.player-progress{width:100%;accent-color:var(--accent)}.queue-items{display:grid;gap:8px;margin-top:12px}.queue-items .data-row{align-items:center}.tree-modal{position:fixed;z-index:1100;inset:0;display:none;align-items:center;justify-content:center;padding:18px;background:#05070bd9;backdrop-filter:blur(12px)}.tree-modal.open{display:flex}.tree-card{width:min(460px,100%);padding:24px;border:1px solid #5b4b70;border-radius:22px;background:linear-gradient(145deg,#282238,#171922);box-shadow:0 25px 90px #0009}.tree-card h2{margin:0 0 6px}.tree-card .tree-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:18px 0}.tree-card .tree-stat{padding:14px;border:1px solid var(--line);border-radius:12px;background:#171922}.tree-card .tree-stat b{display:block;font-size:21px}.activity-chart{width:100%;height:150px;display:block;margin:10px 0}.modal-actions{display:flex;gap:8px;flex-wrap:wrap}
     @media(max-width:760px){.app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 58px 72px}aside{grid-row:2;grid-column:1;flex-direction:row;align-items:center;padding:5px 8px;border-right:0;border-top:1px solid var(--line);gap:8px}.brand,.side-note,.eyebrow,.account-menu{display:none}.nav{display:flex;justify-content:space-around;width:100%;gap:3px}.nav button{justify-content:center;flex-direction:column;gap:2px;padding:5px 3px;font-size:10px}.nav .ico{font-size:17px}.topbar{height:48px;padding:0 14px}.playerbar{grid-column:1;padding:9px 14px}.player-right{display:none}.player-center{font-size:11px}.dash-grid{grid-template-columns:1fr 1fr}.metric-grid{grid-template-columns:1fr 1fr}.data-view{padding:16px}}
     @media(max-width:430px){.player-center{display:none}.dash-grid{grid-template-columns:1fr}.welcome{padding:20px}.playerbar{gap:6px;padding:8px}.player-meta{flex:1;min-width:0}.player-meta strong,.player-meta span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38vw}.player-controls{gap:3px}.player-controls button{padding:7px 9px}.player-expand{padding:7px 9px}.player-modal{padding:8px;align-items:flex-end}.player-sheet{padding:16px;border-radius:20px 20px 12px 12px;max-height:88vh}.tree-card{padding:18px}.tree-stats{gap:7px!important}.tree-stat{padding:10px!important}.tree-stat b{font-size:18px!important}.search-row{flex-direction:column}.data-row{padding:10px}.metric b{font-size:20px}}
+      /* Account menu next to logo, SVG icons, no bottom player bar */
+    .brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 0 0}
+    .account-menu{width:auto;padding:0;flex:none}.avatar-trigger{width:38px;height:38px;cursor:pointer}.avatar-mark{font-size:17px}
+    .account-menu::after{content:"";position:absolute;left:-30px;right:0;top:100%;height:12px}
+    .dropdown{left:auto;right:0;top:calc(100% + 8px);min-width:200px}
+    #accountStatus span{padding:8px 10px;color:var(--text);font-size:13px;font-weight:600;overflow-wrap:anywhere}
+    #accountStatus button{border:1px solid var(--line)}#accountStatus button.primary{background:var(--accent);color:#17131d;font-weight:700;border:0}
+    .ico{display:grid;place-items:center}.ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .app{grid-template-rows:minmax(0,1fr)!important}.playerbar,body.has-track .playerbar{display:none!important}
+    @media(min-width:761px){aside{grid-row:1/2}}
+    @media(max-width:760px){.app{grid-template-rows:minmax(0,1fr) 58px!important}}
   </style>
 </head>
 <body>
   <div class="app">
     <aside>
-      <div class="brand">Duo<span>Sound</span></div>
+      <div class="brand-row">
+        <div class="brand">Duo<span>Sound</span></div>
+        <div class="account-menu" id="accountMenu">
+          <button class="avatar-trigger" id="avatarTrigger" aria-label="Аккаунт"><span class="avatar-mark">D</span></button>
+          <div class="dropdown" id="accountStatus" aria-live="polite"><span>Проверяем профиль…</span></div>
+        </div>
+      </div>
       <div style="min-width:0;flex:1">
         <div class="eyebrow">Твоя музыкальная вселенная</div>
         <div class="nav" aria-label="Основная навигация">
-          <button type="button" data-view="dashboard"><span class="ico">⌂</span>Главная</button>
-          <button type="button" data-view="youtube"><span class="ico">▶</span>YouTube</button>
-          <button type="button" data-view="forest"><span class="ico">🌲</span>Мой лес</button>
-          <button type="button" data-view="local"><span class="ico">♫</span>Библиотека</button>
-          <button type="button" data-view="insights"><span class="ico">▥</span>Статистика</button>
-          <button type="button" data-view="friends"><span class="ico">♧</span>Друзья</button>
-        </div>
-        <div class="account-menu" id="accountMenu">
-          <button class="avatar-trigger" id="avatarTrigger" aria-label="Открыть меню DuoSound"><span class="avatar-mark">D</span></button>
+          <button type="button" data-view="dashboard"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M10 19.5v-5h4v5"/></svg></span>Главная</button>
+          <button type="button" data-view="youtube"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg></span>YouTube</button>
+          <button type="button" data-view="forest"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 6.5 10.5h3L5 17h14l-4.5-6.5h3z"/><path d="M12 17v4"/></svg></span>Мой лес</button>
+          <button type="button" data-view="insights"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="3.5" height="9" rx="1"/><rect x="10.25" y="4" width="3.5" height="16" rx="1"/><rect x="16.5" y="8" width="3.5" height="12" rx="1"/></svg></span>Статистика</button>
+          <button type="button" data-view="friends"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c.5-3.3 3-5 6-5s5.5 1.7 6 5"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.2c2.6.1 4.1 1.6 4.5 4.3"/></svg></span>Друзья</button>
         </div>
       </div>
       <div class="side-note"><strong>Одна вселенная</strong>Локальные треки, YouTube и твой 3D-лес постепенно объединяются в одну систему.</div>
     </aside>
     <main>
-      <header class="topbar"><div class="section-name" id="sectionName">Музыка и лес</div><div class="account-status" id="accountStatus" aria-live="polite">Проверяем профиль…</div></header>
+      <header class="topbar"><div class="section-name" id="sectionName">Музыка и лес</div></header>
       <div class="content">
         <section class="view active" id="dashboardView" aria-label="Главная">
           <div class="dashboard">
@@ -104,7 +117,7 @@
           if(!response.ok) throw new Error('not_signed_in');
           const account=await response.json();
           const label=document.createElement('span');
-          label.textContent='Вошёл: '+(account.name||account.email||'Google');
+          label.textContent=(account.name||account.email||'Google');
           accountStatus.appendChild(label);
           if(account.picture&&avatarTrigger){
             const photo=document.createElement('img');
