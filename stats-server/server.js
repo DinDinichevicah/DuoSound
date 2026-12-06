@@ -217,8 +217,7 @@ async function requireSession(req, res, next) {
 function authenticatedYoutube(session) {
   const auth = oauthClient();
   const currentTokens = decryptTokens(session.tokens);
-  auth.setCredentials(currentTokens);
-  auth.on('tokens', async (tokens) => {
+  auth.setCredentials(currentTokens);  auth.on('tokens', async (tokens) => {
     try {
       const updated = { ...currentTokens, ...tokens };
       await pool.query('UPDATE user_sessions SET tokens = $1 WHERE session_id = $2', [encryptTokens(updated), session.session_id]);
@@ -437,8 +436,7 @@ app.put('/api/preferences', requireSession, async (req, res) => {
        ON CONFLICT (google_id) DO UPDATE SET region = EXCLUDED.region, music_channels = EXCLUDED.music_channels, updated_at = now()
        RETURNING region, music_channels`,
       [req.duoSession.google_id, region, JSON.stringify(musicChannels)]
-    );
-    res.json({ region: result.rows[0].region, musicChannels: result.rows[0].music_channels });
+    );    res.json({ region: result.rows[0].region, musicChannels: result.rows[0].music_channels });
   } catch (error) {
     console.error('Preferences write failed:', error.message);
     res.status(500).json({ error: 'preferences_write_failed' });
@@ -478,9 +476,22 @@ app.get('/api/jam', requireSession, async (req, res) => {
       return res.json(data);
     }
 
-    const seed = seeds[0];
+    // Prefer the actual song name when a scrobble includes a video prefix
+    // (for example, "game trailer | song title — uploader").
+    const songTitle = value => {
+      const parts = String(value || '').split('|');
+      return String(parts.length > 1 ? parts[parts.length - 1] : parts[0])
+        .replace(/\s+—\s+.*$/, '').trim();
+    };
+    const musicSeeds = seeds.filter(row => {
+      const raw = String(row.track || '');
+      const title = songTitle(raw);
+      return title && !/\b(trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i.test(title);
+    });
+    const profileSeeds = musicSeeds.length ? musicSeeds : seeds;
+    const seed = profileSeeds[0];
     const artist = String(seed.artist || '').trim();
-    const title = String(seed.track || '').replace(/\s+—\s+.*$/, '').trim();
+    const title = songTitle(seed.track);
     // DuoSound recommendation model: use listening history to rank candidates.
     const normalizeTasteText = value => String(value || '').toLocaleLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -489,13 +500,17 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const artistProfile = new Map();
     const trackTermWeights = new Map();
     const stopWords = new Set(['the','and','feat','with','official','audio','video','music','remix','live','lyrics','песня','музыка','клип']);
-    for (const row of seeds) {
+    for (const row of profileSeeds) {
       const artistName = String(row.artist || '').trim();
       const playWeight = Math.max(1, Number(row.plays || 1));
-      if (artistName) artistProfile.set(artistName, (artistProfile.get(artistName) || 0) + playWeight);
+      if (artistName && !String(row.track || '').includes('|')) {
+        artistProfile.set(artistName, (artistProfile.get(artistName) || 0) + playWeight);
+      }
       const artistTokens = new Set(tasteTokens(artistName));
-      for (const token of tasteTokens(row.track)) {        if (artistTokens.has(token) || stopWords.has(token)) continue;
-        trackTermWeights.set(token, (trackTermWeights.get(token) || 0) + playWeight);      }
+      for (const token of tasteTokens(songTitle(row.track))) {
+        if (artistTokens.has(token) || stopWords.has(token)) continue;
+        trackTermWeights.set(token, (trackTermWeights.get(token) || 0) + playWeight);
+      }
     }
     const historyArtists = [...artistProfile.keys()];
     const scoreCandidate = (videoTitle, channel, source, publishedAt, sourceWeight) => {
@@ -635,30 +650,22 @@ app.get('/api/jam', requireSession, async (req, res) => {
 
     const ranked = [...candidates.values()]
       .sort((a, b) => b.score - a.score || String(b.publishedAt).localeCompare(String(a.publishedAt)));
-    // Diversity pass: avoid letting one channel occupy the whole Jam.
+    // Strict channel diversity: never relax the cap just to fill the list.
     const selected = [];
     const channelCounts = new Map();
     for (const item of ranked) {
       const channelKey = item.channel || item.id;
-      if ((channelCounts.get(channelKey) || 0) >= 3) continue;
+      if ((channelCounts.get(channelKey) || 0) >= 2) continue;
       selected.push(item);
       channelCounts.set(channelKey, (channelCounts.get(channelKey) || 0) + 1);
       if (selected.length >= 18) break;
-    }
-    if (selected.length < 18) {
-      for (const item of ranked) {
-        if (selected.some(chosen => chosen.id === item.id)) continue;
-        selected.push(item);
-        if (selected.length >= 18) break;
-      }
     }
     const items = selected.map(({ score, source, publishedAt, ...item }) => item);
     const data = {
       items,
       seed: { track: title || seed.track, artist, plays: Number(seed.plays || 0) },
       message: items.length
-        ? ''
-        : 'Пока нет новых видео в твоих подписках и плейлистах. Добавь музыкальные каналы в подписки или послушай ещё несколько треков.'
+        ? ''        : 'Пока нет новых видео в твоих подписках и плейлистах. Добавь музыкальные каналы в подписки или послушай ещё несколько треков.'
     };
     jamCache.set(userId, { at: Date.now(), data });
     if (jamCache.size > 500) jamCache.delete(jamCache.keys().next().value);
@@ -877,8 +884,7 @@ app.get('/api/search', async (req, res) => {
   } catch (error) {
     const result = safeError(error);
     res.status(result.status).json({ error: 'search_failed', message: result.message });
-  }
-});
+  }});
 
 app.get('/api/home', async (req, res) => {
   if (!process.env.YOUTUBE_API_KEY) {
@@ -1097,8 +1103,7 @@ app.get('/api/friends/:username/forest', requireSession, async (req, res) => {
 });
 
 // Account-scoped listening analytics. Legacy anonymous/API-key events remain
-// outside personal analytics; they are never attributed to an arbitrary user.
-app.get('/api/insights', requireSession, async (req, res) => {
+// outside personal analytics; they are never attributed to an arbitrary user.app.get('/api/insights', requireSession, async (req, res) => {
   try {
     const id = req.duoSession.google_id;
     const [summary, topTracks, activity] = await Promise.all([
