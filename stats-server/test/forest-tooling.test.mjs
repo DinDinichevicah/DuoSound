@@ -8,6 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = JSON.parse(await readFile(path.join(root, 'fixtures/songs300.json'), 'utf8'));
 const source = await readFile(path.resolve(root, '../forest3d.html'), 'utf8');
 const deployed = await readFile(path.join(root, 'public/forest3d.html'), 'utf8');
+const deployedIndex = await readFile(path.join(root, 'public/index.html'), 'utf8');
 const youtube = await readFile(path.resolve(root, '../youtube.html'), 'utf8');
 const indexPage = await readFile(path.resolve(root, '../index.html'), 'utf8');
 const appShell = await readFile(path.resolve(root, '../app.html'), 'utf8');
@@ -24,8 +25,9 @@ test('fixture contains 300 unique tracks with valid plays and moods', () => {
   }
 });
 
-test('root and deployed forest copies stay byte-identical', () => {
+test('root and deployed frontend copies stay byte-identical', () => {
   assert.equal(source, deployed);
+  assert.equal(indexPage, deployedIndex);
 });
 
 test('forest preserves the core growth contract and uses local Three.js', () => {
