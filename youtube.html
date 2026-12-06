@@ -18,14 +18,39 @@
     @media(max-width:850px){.layout{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line);padding:8px 12px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap;padding:9px 12px}.nav .ico{width:auto;margin-right:6px}main{padding:18px}.player-wrap{grid-template-columns:1fr}.top{padding:0 14px;gap:10px}.brand{font-size:19px}.account span{display:none}}
     @media(max-width:560px){.top{height:auto;min-height:62px;flex-wrap:wrap;padding:10px}.search{order:3;max-width:none;flex-basis:100%}.layout{min-height:calc(100vh - 110px)}.hero{align-items:flex-start;flex-direction:column}.urlbar{flex-direction:column}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid .tile h3{font-size:12px}main{padding:12px}.player-wrap{gap:12px}.player-tabs{gap:2px}.player-tabs button{font-size:12px;padding:8px 9px}.player-actions button{flex:1}.player-panel{overflow-wrap:anywhere}.comment{padding:10px 0}.player-wrap>div:first-child{min-width:0}}
   
+
+    /* DuoSound focused YouTube workspace */
+    :root{--bg:#0b0a12;--panel:#171421;--panel2:#211b30;--line:#342842;--pink:#c879ff;--pink2:#e1b4ff}
+    body{background:radial-gradient(ellipse at 75% -10%,#49265c 0,transparent 38%),radial-gradient(ellipse at 0% 40%,#211b3c 0,transparent 42%),#0b0a12}
+    .top{background:#100d18ef;border-color:#392849}.brand span,.nav .ico{color:#d58cff}
+    .search{display:none!important}#homePage,#searchPage,#localPage{display:none!important}.layout{grid-template-columns:190px minmax(0,1fr);max-width:1800px;margin:auto}
+    aside{border-color:#342842;padding:24px 12px}.nav button{border-radius:13px;padding:13px 14px}.nav button.active{background:linear-gradient(110deg,#3b2451,#21192e);box-shadow:inset 2px 0 #d58cff;color:#fff}
+    main{padding:clamp(20px,3vw,42px)}h1{letter-spacing:-1px}.section-title{font-size:17px;font-weight:750}
+    .urlbar{max-width:920px;margin:12px 0 24px}.urlbar input{background:#171321;border-color:#49365c;border-radius:14px;padding:14px 17px}
+    button{border-radius:12px;transition:transform .16s ease,filter .16s ease}button:hover{transform:translateY(-1px)}
+    button.primary{background:linear-gradient(120deg,#d58cff,#a66cff);color:#1a1024;box-shadow:0 8px 28px #b66cff2b}
+    .player-wrap{grid-template-columns:minmax(0,1.65fr) minmax(270px,.75fr);gap:24px}
+    .video{border-radius:18px;outline:1px solid #684a83;box-shadow:0 24px 80px #0009,0 0 42px #bd65ff24}
+    .player-wrap>div:last-child{padding:18px;border:1px solid #382b48;border-radius:18px;background:linear-gradient(145deg,#1c1727,#12101a)}
+    .queue-row{cursor:pointer;border-radius:11px;padding:10px;border-bottom:1px solid #342842}
+    .queue-row:hover{background:#2a2037}.channel,.playlist{border:1px solid #342842;background:linear-gradient(145deg,#1d1828,#15121d);border-radius:15px}
+    .channel:hover,.playlist:hover{border-color:#8759a7;background:#241b32}.playlist{padding:12px}.playlist img{width:124px}
+    .empty{background:#15121d;border-color:#443454}.status{color:#caa5e7}
+    body.embed>.top,body.embed>.layout>aside{display:flex!important}
+    body.embed>.top{height:60px}body.embed .layout{display:grid;grid-template-columns:170px minmax(0,1fr);min-height:calc(100vh - 60px)}
+    body.embed #homePage,body.embed #searchPage,body.embed #localPage{display:none!important}
+    body.embed #playerPage,body.embed #subscriptionsPage,body.embed #playlistsPage,body.embed #playlistPage{display:block}
+    body.embed .player-wrap{grid-template-columns:minmax(0,1.5fr) minmax(250px,.8fr)}
+    @media(max-width:850px){.layout,body.embed .layout{grid-template-columns:1fr}aside{padding:8px 12px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap}body.embed>.layout>aside{display:block!important}body.embed .player-wrap{grid-template-columns:1fr}}
+    @media(max-width:560px){.top{height:auto;min-height:58px}.layout{min-height:calc(100vh - 58px)}main{padding:14px}.player-wrap{grid-template-columns:1fr}.player-wrap>div:last-child{padding:12px}body.embed .layout{min-height:calc(100vh - 58px)}body.embed main{padding:12px}body.embed .player-wrap{grid-template-columns:1fr}}
+
     /* Embedded player belongs to the unified app shell. */
     body.embed{background:radial-gradient(ellipse at 68% 0%,#34233f 0,transparent 42%),#111114}
-    body.embed>.top,body.embed>.layout>aside{display:none!important}
-    body.embed .layout{display:block;min-height:100vh}
+    body.embed>.top,body.embed>.layout>aside{display:flex!important}
+    body.embed .layout{display:grid;grid-template-columns:170px minmax(0,1fr);min-height:calc(100vh - 60px)}
     body.embed main{max-width:none;padding:clamp(16px,2.4vw,36px)}
-    body.embed #homePage,body.embed #searchPage,body.embed #playlistsPage,body.embed #playlistPage,body.embed #subscriptionsPage,body.embed #localPage{display:none!important}
-    body.embed #playerPage{display:block!important}
-    body.embed #playerPage>h1{display:none!important}
+    body.embed #homePage,body.embed #searchPage,body.embed #localPage{display:none!important}
+    body.embed #playerPage,body.embed #playlistsPage,body.embed #playlistPage,body.embed #subscriptionsPage{display:block!important}
     body.embed .urlbar{max-width:920px;margin:0 0 18px}
     body.embed .urlbar input{border-radius:14px;background:#1c1a23;border-color:#554366}
     body.embed .urlbar button{white-space:nowrap}
@@ -59,11 +84,9 @@
   </header>
   <div class="layout">
     <aside><nav class="nav">
-      <button class="active" data-page="home"><span class="ico">⌂</span>Главная</button>
-      <button data-page="playlists"><span class="ico">▤</span>Мои плейлисты</button>
+      <button class="active" data-page="player"><span class="ico">▶</span>Плеер</button>
       <button data-page="subscriptions"><span class="ico">◉</span>Подписки</button>
-      <button data-page="player"><span class="ico">▶</span>Плеер</button>
-      <button data-page="local"><span class="ico">♫</span>Файлы</button>
+      <button data-page="playlists"><span class="ico">▤</span>Плейлисты</button>
     </nav></aside>
     <main>
       <section id="homePage">
@@ -78,8 +101,8 @@
       <section id="searchPage" class="hidden"><h1>Результаты поиска</h1><p class="muted" id="searchLabel"></p><div class="grid" id="searchGrid"></div></section>
       <section id="playlistsPage" class="hidden"><div class="hero"><div><h1>Мои плейлисты</h1><p class="muted">Плейлисты твоего YouTube-аккаунта.</p></div><button class="ghost" id="refreshPlaylists">Обновить</button></div><div class="playlist-grid" id="playlistsGrid"></div></section>
       <section id="playlistPage" class="hidden"><button class="ghost" id="backPlaylists">← Все плейлисты</button><h1 id="playlistTitle" style="margin-top:18px"></h1><div class="grid" id="playlistVideos"></div></section>
-      <section id="subscriptionsPage" class="hidden"><h1>Подписки</h1><h2 class="section-title">♫ Музыкальные каналы</h2><p class="muted">Твои избранные музыкальные подписки — всегда сверху.</p><div class="sublist" id="musicChannelsGrid"></div><h2 class="section-title">Остальные подписки</h2><div class="sublist" id="subscriptionsGrid"></div></section>
-      <section id="playerPage" class="hidden"><h1>Видеоплеер</h1><div class="urlbar"><input id="playerUrl" placeholder="Вставь ссылку или найди песню / видео…"><button class="primary" id="playUrlBtn">Найти / открыть</button></div><div class="player-wrap"><div><div class="video" id="youtubePlayerHost" aria-label="YouTube player"></div><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div><div class="player-actions"><button class="ghost" id="shuffleVideos" type="button">🔀 Перемешать видео</button><button class="ghost like-video" id="likeVideo" type="button" aria-pressed="false">♡ Нравится</button><button class="ghost" id="showRelated" type="button">Похожие видео</button></div><div class="player-tabs" role="tablist"><button class="active" data-player-tab="video">Видео</button><button data-player-tab="comments">Комментарии</button><button data-player-tab="related">Рекомендации</button></div><div id="videoPanel" class="player-panel"><p class="muted">Видео воспроизводится во встроенном плеере YouTube.</p></div><div id="commentsPanel" class="player-panel hidden"><div class="empty">Выбери видео, чтобы загрузить комментарии.</div></div><div id="relatedPanel" class="player-panel hidden"><div class="empty">Рекомендации находятся справа.</div></div></div><div><h2 class="section-title" style="margin-top:0">Для тебя</h2><div id="relatedAsideGrid" class="data-list"><div class="empty">Выбери видео — подберём похожее.</div></div><h2 class="section-title">Очередь воспроизведения</h2><div id="youtubeQueue" class="data-list"><div class="empty">Очередь появится после выбора плейлиста.</div></div><p class="muted" style="font-size:12px;margin-top:16px">Если видео запрещает воспроизведение на сторонних сайтах, открой его напрямую на YouTube.</p></div></div></section>
+      <section id="subscriptionsPage" class="hidden"><div class="hero"><div><h1>Подписки</h1><p class="muted">Музыкальные каналы и остальные подписки YouTube.</p></div><button class="ghost" id="refreshSubscriptions">Обновить</button></div><h2 class="section-title">♫ Музыкальные подписки</h2><div class="sublist" id="musicChannelsGrid"></div><h2 class="section-title">Обычные подписки</h2><div class="sublist" id="subscriptionsGrid"></div></section>
+      <section id="playerPage" class="hidden"><div class="hero"><div><h1>YouTube-плеер</h1><p class="muted">Вставь ссылку на видео или плейлист.</p></div></div><div class="urlbar"><input id="playerUrl" placeholder="Ссылка на YouTube-видео или плейлист"><button class="primary" id="playUrlBtn">Открыть</button></div><div class="player-wrap"><div><div class="video" id="youtubePlayerHost" aria-label="YouTube player"></div><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div><div class="player-actions"><button class="ghost" id="shuffleVideos" type="button">🔀 Перемешать плейлист</button></div><div class="player-panel"><p class="muted">Официальный YouTube-плеер. Очередь управляется из выбранного плейлиста.</p></div></div><div><h2 class="section-title" style="margin-top:0">Очередь плейлиста</h2><div id="youtubeQueue" class="data-list"><div class="empty">Очередь появится после выбора плейлиста.</div></div><p class="muted" style="font-size:12px;margin-top:16px">Если видео запрещает воспроизведение на сторонних сайтах, открой его напрямую на YouTube.</p></div></div></section>
       <section id="localPage" class="hidden"><h1>Локальные аудиофайлы</h1><input type="file" id="picker" accept="audio/*,.flac" multiple><ul id="localList"></ul><audio id="localPlayer" controls style="width:100%"></audio></section>
       <div class="status" id="status"></div>
     </main>
@@ -92,7 +115,7 @@
     const statusBox = $('status');
     const PAGE_STATE_KEY='duosound.youtube.page.v1';
     const PLAYER_TAB_KEY='duosound.youtube.player-tab.v1';
-    let currentPage = (()=>{try{const p=sessionStorage.getItem(PAGE_STATE_KEY);return ['home','search','playlists','playlist','subscriptions','player','local'].includes(p)?p:'home';}catch(_){return 'home';}})();
+    let currentPage = (()=>{try{const p=sessionStorage.getItem(PAGE_STATE_KEY);return ['player','playlists','playlist','subscriptions'].includes(p)?p:'player';}catch(_){return 'player';}})();
     let activePlayerTab = (()=>{try{const t=sessionStorage.getItem(PLAYER_TAB_KEY);return ['video','comments','related'].includes(t)?t:'video';}catch(_){return 'video';}})();
     let playlistCache = [];
     let selectedPlaylistId = (()=>{try{return sessionStorage.getItem('duosound.youtube.playlist-id.v1')||'';}catch(_){return '';}})();
@@ -453,15 +476,15 @@
       try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
     }
     function publishQueue(){window.parent.postMessage({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId},location.origin);renderQueue();}
-    function renderQueue(){const node=$('youtubeQueue');if(!node)return;node.innerHTML=youtubeQueue.length?youtubeQueue.map((v,i)=>'<div class="queue-row"><img src="'+escapeAttr(v.thumbnail||'')+'" alt=""><div><b>'+escapeHtml(v.title)+'</b><br><small>'+escapeHtml(v.channel||'')+'</small></div></div>').join(''):'Очередь появится после выбора плейлиста или добавления видео.';}
+    function renderQueue(){const node=$('youtubeQueue');if(!node)return;node.innerHTML=youtubeQueue.length?youtubeQueue.map((v,i)=>'<button type="button" class="queue-row" data-queue-index="'+i+'"><img src="'+escapeAttr(v.thumbnail||'')+'" alt=""><span><b>'+escapeHtml(v.title)+'</b><br><small>'+escapeHtml(v.channel||'')+'</small></span></button>').join(''):'Очередь появится после выбора плейлиста.';}
+    $('youtubeQueue').addEventListener('click',event=>{const row=event.target.closest('[data-queue-index]');if(!row)return;const index=Number(row.dataset.queueIndex);const item=youtubeQueue[index];if(!item)return;currentVideoId=item.id;$('nowTitle').textContent=item.title||'YouTube';$('nowChannel').textContent=item.channel||'';showPage('player');const ids=youtubeQueue.map(v=>v.id).filter(Boolean);runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:index}));});
     function setPlayerTab(tab){
       activePlayerTab=tab;try{sessionStorage.setItem(PLAYER_TAB_KEY,tab);}catch(_){}document.querySelectorAll('[data-player-tab]').forEach(b=>b.classList.toggle('active',b.dataset.playerTab===tab));['video','comments','related','queue'].forEach(k=>$(k+'Panel')?.classList.toggle('hidden',k!==tab));if(tab==='comments')loadComments();if(tab==='related')loadRelated();}
     document.querySelectorAll('[data-player-tab]').forEach(b=>b.addEventListener('click',()=>setPlayerTab(b.dataset.playerTab)));
     async function loadComments(){const box=$('commentsPanel');if(!currentVideoId){box.innerHTML='<div class="empty">Сначала выбери видео.</div>';return;}box.innerHTML='<div class="empty">Загружаем комментарии…</div>';try{const d=await api('/api/videos/'+currentVideoId+'/comments');box.innerHTML=(d.items||[]).map(x=>'<article class="comment"><b>'+escapeHtml(x.author)+'</b><p>'+escapeHtml(x.text)+'</p><div class="comment-actions">❤ '+Number(x.likeCount||0)+' лайков <span>·</span>'+escapeHtml(x.publishedAt?new Date(x.publishedAt).toLocaleDateString('ru-RU'):'')+'</div></article>').join('')||'<div class="empty">У этого видео пока нет комментариев.</div>';}catch(e){const m=e.message||'';const friendly=/403|permission|insufficient|scope/i.test(m)?'Для комментариев переподключи Google и разреши доступ к YouTube.':/404|disabled|turned off/i.test(m)?'Автор отключил комментарии к этому видео.':'YouTube временно не отдаёт комментарии. Попробуй позже.';box.innerHTML='<div class="empty">'+friendly+'</div>';}}
     async function loadRelated(){const box=$('relatedAsideGrid')||$('relatedGrid');if(!currentVideoId){box.innerHTML='<div class="empty">Сначала выбери видео.</div>';return;}box.innerHTML='<div class="empty">Подбираем похожие видео…</div>';try{const d=await api('/api/videos/'+currentVideoId+'/related');const items=(d.items||[]).filter(x=>x.id!==currentVideoId);box.innerHTML=items.map(x=>'<article class="recommend-tile" data-recommend="'+escapeAttr(x.id)+'" data-title="'+escapeAttr(x.title)+'" data-channel="'+escapeAttr(x.channel)+'"><img loading="lazy" src="'+escapeAttr(x.thumbnail)+'" alt=""><div><strong>'+escapeHtml(x.title)+'</strong><small>'+escapeHtml(x.channel)+'</small></div></article>').join('')||'<div class="empty">Пока не удалось подобрать похожие видео.</div>';box.querySelectorAll('[data-recommend]').forEach(n=>n.addEventListener('click',()=>playVideo(n.dataset.recommend,n.dataset.title,n.dataset.channel)));}catch(e){box.innerHTML='<div class="empty">Рекомендации временно недоступны. Попробуй позже.</div>';}}
-    $('shuffleVideos').addEventListener('click',()=>{if(!ytPlayer){status('Сначала запусти видео или плейлист.');return;}try{if(typeof ytPlayer.setShuffle==='function'){ytPlayer.setShuffle(true);if(typeof ytPlayer.setLoop==='function')ytPlayer.setLoop(true);status('Перемешивание включено для текущего плейлиста.');}else status('YouTube не поддерживает перемешивание для этого источника.');}catch(e){status('Не удалось перемешать: '+e.message);}});
-    $('showRelated').addEventListener('click',()=>setPlayerTab('related'));
-    $('likeVideo').addEventListener('click',async()=>{if(!currentVideoId){status('Сначала выбери видео.');return;}const button=$('likeVideo');button.disabled=true;try{await api('/api/videos/'+currentVideoId+'/like',{method:'POST'});button.textContent='♥ Вам нравится';button.setAttribute('aria-pressed','true');status('Видео добавлено в понравившиеся на YouTube.');}catch(e){const msg=/403|permission|scope|insufficient/i.test(e.message)?'Чтобы ставить лайки, переподключи Google и разреши доступ к YouTube.':'Не удалось поставить лайк. Попробуй позже.';status(msg);}finally{button.disabled=false;}});
+    $('shuffleVideos').addEventListener('click',()=>{if(youtubeQueue.length<2){status('Сначала открой плейлист с несколькими видео.');return;}for(let i=youtubeQueue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[youtubeQueue[i],youtubeQueue[j]]=[youtubeQueue[j],youtubeQueue[i]];}publishQueue();const ids=youtubeQueue.map(v=>v.id).filter(Boolean);runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:0}));status('Очередь плейлиста перемешана.');});
+    $('refreshSubscriptions').addEventListener('click',loadSubscriptions);
     function playVideo(id, title = 'YouTube video', channel = '') {
       if (!id) return;
       finishYoutubeSession(false);
@@ -469,7 +492,6 @@
       const queued = youtubeQueue.find(item=>item.id===id);
       if (youtubeQueue.length < 2 || !queued) youtubeQueue=[{id,title,channel,thumbnail:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'}];
       publishQueue();
-      $('likeVideo').textContent='♡ Нравится';$('likeVideo').setAttribute('aria-pressed','false');
       $('nowTitle').textContent = title;
       $('nowChannel').textContent = channel;
       $('playerUrl').value = 'https://www.youtube.com/watch?v=' + id;
@@ -518,8 +540,8 @@
     async function openSmartInput(value){const raw=String(value||'').trim();if(!raw)return;if(extractVideoId(raw)||extractPlaylistId(raw)){openVideoUrl(raw);return;}showPage('search');$('searchLabel').textContent='Ищем: '+raw;$('searchGrid').innerHTML='<div class="empty">Ищем музыку…</div>';try{const result=await api('/api/search?q='+encodeURIComponent(raw));renderVideos($('searchGrid'),result.items||[]);$('searchLabel').textContent='Результаты поиска: '+raw;}catch(e){$('searchGrid').innerHTML='<div class="empty">Поиск временно недоступен. Попробуй позже.</div>';}}
     $('openUrlBtn').addEventListener('click', () => openSmartInput($('videoUrl').value));
     $('videoUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') openSmartInput(event.target.value); });
-    $('playUrlBtn').addEventListener('click', () => openSmartInput($('playerUrl').value));
-    $('playerUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') openSmartInput(event.target.value); });
+    $('playUrlBtn').addEventListener('click', () => openVideoUrl($('playerUrl').value));
+    $('playerUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') openVideoUrl(event.target.value); });
     $('searchForm').addEventListener('submit', async (event) => {
       event.preventDefault();
       const query = $('searchInput').value.trim();
@@ -561,11 +583,13 @@
     async function loadPlaylist(playlist) {
       showPage('playlist');
       $('playlistTitle').textContent = playlist.title;
-      $('playlistVideos').innerHTML = '<div class="empty">Загружаем видео...</div>';
+      $('playlistVideos').innerHTML = '<div class="player-actions"><button class="primary" id="playWholePlaylist">▶ Слушать плейлист</button><button class="ghost" id="shuffleWholePlaylist">🔀 Перемешать плейлист</button></div><div class="grid" id="playlistVideoCards"></div>';
       try {
         const result = await api('/api/playlists/' + encodeURIComponent(playlist.id) + '/videos');
-        renderVideos($('playlistVideos'), result.items || []);
+        renderVideos($('playlistVideoCards'), result.items || []);
         youtubeQueue=result.items||[];persistPlayback();publishQueue();
+        $('playWholePlaylist').addEventListener('click',()=>{const ids=youtubeQueue.map(v=>v.id).filter(Boolean);if(ids.length)runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:0}));showPage('player');});
+        $('shuffleWholePlaylist').addEventListener('click',()=>{for(let i=youtubeQueue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[youtubeQueue[i],youtubeQueue[j]]=[youtubeQueue[j],youtubeQueue[i]];}publishQueue();const ids=youtubeQueue.map(v=>v.id).filter(Boolean);if(ids.length)runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:0}));showPage('player');status('Плейлист перемешан.');});
       } catch (error) { $('playlistVideos').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>'; }
     }
     $('refreshPlaylists').addEventListener('click', loadPlaylists);
@@ -621,7 +645,6 @@
         $('localList').appendChild(item);
       });
     });
-    $('backPlaylists').addEventListener('click', () => showPage('playlists'));
     window.addEventListener('message', (event) => {
       if (event.origin !== location.origin || !event.data) return;
       if (event.data.type === 'duosound:play-video') { playVideo(event.data.id,event.data.title||'Видео',event.data.channel||''); }
@@ -646,10 +669,10 @@
       status(params.get('auth') === 'success' ? 'Google-аккаунт подключён.' : 'Не удалось подключить Google-аккаунт. Проверь настройки OAuth и попробуй снова.');
       history.replaceState({}, '', location.pathname);
     }
-    if(params.get('embed')==='1'){showPage(currentPage==='home'?'player':currentPage);$('videoUrl').placeholder='Вставь ссылку или найди музыку / видео…';}else{showPage(currentPage);}
+    showPage(currentPage);
     renderQueue();
     loadAccount();
-    loadPreferences().then(loadHome);
+    loadPreferences();
     if(currentPage==='subscriptions')loadSubscriptions();
     if(currentPage==='playlists'||currentPage==='playlist')loadPlaylists();
     $('homeLabel').textContent = 'Популярное в ' + (regionNames[preferences.region] || 'Финляндии');
