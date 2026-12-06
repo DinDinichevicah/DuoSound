@@ -55,7 +55,21 @@
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
   <script>
-    const STATS_URL = 'https://duosound.onrender.com';
+    const STATS_URL = ''; // same-origin API; the signed-in DuoSound session is used automatically
+    const sectionMode = new URLSearchParams(location.search).get('section');
+    if (sectionMode === 'forest') {
+      ['picker','list','track','player','editName','editPlays','editMood','savePlays','resetKey','log','info'].forEach(id => { const el=document.getElementById(id); if(el) el.style.display='none'; });
+      document.querySelectorAll('body > p').forEach(el => el.style.display='none');
+      document.querySelectorAll('body > h1').forEach(el => el.style.display='none');
+      document.querySelector('.zoom')?.style.setProperty('display','none');
+      document.getElementById('forest3d').style.height='100%';
+      document.getElementById('forest3d').style.minHeight='100vh';
+    } else if (sectionMode === 'local') {
+      ['forest3d','forest','info','editName','editPlays','editMood','savePlays','resetKey','log'].forEach(id => { const el=document.getElementById(id); if(el) el.style.display='none'; });
+      document.querySelector('.zoom')?.style.setProperty('display','none');
+      document.querySelectorAll('body > p').forEach(el => { if (!el.textContent.includes('Выберите FLAC')) el.style.display='none'; });
+      document.querySelectorAll('body > h1').forEach(el => el.style.display='none');
+    }
     let FW = 720, FH = 480;               // размер окна леса на экране (меняется в полноэкранном режиме)
     const WORLD_W = 2400, WORLD_H = 1600; // размер всего леса
     const PARTICLE_EVERY = 10;            // одна частица на каждые 10 прослушиваний
@@ -734,10 +748,10 @@
     }
 
     async function loadCounts() {
-      const key = localStorage.getItem('duoKey');
-      if (!key) return;
+      const key = localStorage.getItem('duoKey') || '';
       try {
-        const r = await fetch(STATS_URL + '/counts', { headers: { 'x-api-key': key } });
+        const headers = key ? { 'x-api-key': key } : {};
+        const r = await fetch(STATS_URL + '/counts', { headers, credentials: 'include' });
         if (r.ok) counts = await r.json();
         log('Счётчики загружены: ' + Object.keys(counts).length + ' песен, ответ ' + r.status);
       } catch (e) {
@@ -752,13 +766,8 @@
     }
 
     function getKey() {
-      let key = localStorage.getItem('duoKey');
-      if (!key) {
-        key = prompt('Введите ключ статистики (один раз, запомнится в браузере):');
-        if (key) localStorage.setItem('duoKey', key);
-        log(key ? 'Ключ сохранён' : 'Ключ не введён');
-      }
-      return key;
+      // Prefer legacy API_KEY when already configured; otherwise use the secure account cookie.
+      return localStorage.getItem('duoKey') || '';
     }
 
     // Сохраняет названия песен на сервере и сразу добавляет их в лес
@@ -769,11 +778,13 @@
       }
       layoutForest();
       const key = getKey();
-      if (!key) return;
       try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (key) headers['x-api-key'] = key;
         const r = await fetch(STATS_URL + '/tracks', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+          credentials: 'include',
+          headers,
           body: JSON.stringify({ names: names }),
         });
         log('Песни сохранены на сервере: ' + r.status);
@@ -785,11 +796,13 @@
     // Отправляет запись о прослушивании на сервер
     function report(name, startedAt, seconds, finished) {
       const key = getKey();
-      if (!key) return;
+      const headers = { 'Content-Type': 'application/json' };
+      if (key) headers['x-api-key'] = key;
       log('Отправляю: ' + name + ', ' + Math.round(seconds) + ' сек');
       fetch(STATS_URL + '/plays', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+        credentials: 'include',
+        headers,
         body: JSON.stringify({
           track: name,
           artist: 'Неизвестно',
@@ -878,14 +891,17 @@
     // Сохраняет новое число прослушиваний на сервере и перестраивает дерево
     async function saveManual(name, plays) {
       const key = getKey();
-      if (!name || !key || !Number.isFinite(plays) || plays < 0) {
-        log('Проверьте название, число и ключ');
+      if (!name || !Number.isFinite(plays) || plays < 0) {
+        log('Проверьте название и число');
         return;
       }
       try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (key) headers['x-api-key'] = key;
         const r = await fetch(STATS_URL + '/manual', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+          credentials: 'include',
+          headers,
           body: JSON.stringify({ track: name, plays: Math.round(plays) }),
         });
         log('Правка числа: ' + r.status);
