@@ -815,6 +815,7 @@
         .then((r) => {
           log('Сервер ответил: ' + r.status);
           if (r.ok && (finished || seconds >= 30)) {
+            window.parent.postMessage({ type: 'duosound:stats-updated', source: 'local' }, location.origin);
             counts[name] = (counts[name] || 0) + 1;
             if (name === shownName) updateTree(name);
             else ensureTree(name);
