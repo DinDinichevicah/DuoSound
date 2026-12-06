@@ -43,7 +43,7 @@
   Левая кнопка — вращать, правая или два пальца — двигать, колесо или щипок — масштаб.<br>
   Двойной клик по дереву — подлететь к нему. <b>WASD</b> или стрелки — двигаться, <b>E</b> и <b>Q</b> — вверх и вниз, <b>Shift</b> — быстрее.<br>
   <b>F</b> — весь экран, <b>R</b> — весь лес, <b>T</b> — вид сверху, <b>Esc</b> — выйти из полного экрана.<br>
-  Зажать дерево — растёт, короткий клик — ввести число.
+  Зажать дерево — растёт, короткий клик — карточка песни.
 </div>
 <div id="bar">
   <div class="row">
@@ -951,7 +951,7 @@ if (embed) $('ui').style.display = 'none';
 window.addEventListener('message', (e) => {
   const d = e.data || {};
   if (d.type === 'upsert') setSong(d.name, d.plays, d.mood);
-  if (d.type === 'bulk') { remoteForestMode = Boolean(d.remote); for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); fitCamera(true); }
+  if (d.type === 'bulk') { remoteForestMode = Boolean(d.remote); $('bar').style.display = remoteForestMode ? 'none' : ''; $('ui').style.display = embed || remoteForestMode ? 'none' : 'flex'; for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); fitCamera(true); }
   if (d.type === 'now-playing') {
     if (d.state === 'paused' || !d.name) {
       setActiveSong(null);
