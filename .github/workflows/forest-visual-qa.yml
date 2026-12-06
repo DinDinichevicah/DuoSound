@@ -35,6 +35,12 @@ jobs:
       - name: Vendor Three.js
         working-directory: stats-server
         run: npm run vendor:three
+      - name: Check backend JavaScript syntax
+        working-directory: stats-server
+        run: npm run test:server
+      - name: Check inline frontend JavaScript syntax
+        working-directory: stats-server
+        run: npm run test:html
       - name: Run forest tooling tests
         working-directory: stats-server
         run: npm run test:forest

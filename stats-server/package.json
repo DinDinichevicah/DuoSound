@@ -7,7 +7,9 @@
     "start": "node server.js",
     "vendor:three": "node scripts/copy-three.mjs",
     "shots": "node scripts/forest-shots.mjs",
-    "test:forest": "node --test test/forest-tooling.test.mjs"
+    "test:forest": "node --test test/forest-tooling.test.mjs",
+    "test:server": "node --check server.js",
+    "test:html": "node scripts/check-html-scripts.mjs"
   },
   "dependencies": {
     "express": "^4.19.2",
