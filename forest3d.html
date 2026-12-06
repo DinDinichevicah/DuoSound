@@ -41,7 +41,7 @@
 <div id="help">
   <b>Управление просмотром</b><br>
   Левая кнопка — вращать, правая или два пальца — двигать, колесо или щипок — масштаб.<br>
-  Двойной клик по дереву — подлететь к нему. Стрелки — двигать.<br>
+  Двойной клик по дереву — подлететь к нему. <b>WASD</b> или стрелки — двигаться, <b>E</b> и <b>Q</b> — вверх и вниз, <b>Shift</b> — быстрее.<br>
   <b>F</b> — весь экран, <b>R</b> — весь лес, <b>T</b> — вид сверху, <b>Esc</b> — выйти из полного экрана.<br>
   Зажать дерево — растёт, короткий клик — ввести число.
 </div>
@@ -80,6 +80,8 @@ const MAX_LIANAS = 100;         // лиан не больше 100 (одна на
 const LIANA_EVERY = 10;         // одна лиана на 10 прослушиваний
 const FIREFLY_EVERY = 10;       // после 1000 прослушиваний: один светлячок на 10 прослушиваний
 const SMALL_FROM = 30;          // деревья до 30 прослушиваний могут стоять под большими
+const HEIGHT_PER_PLAY = 0.045;   // высота растёт прямо пропорционально прослушиваниям: на 1000 ровно в 10 раз выше, чем на 100
+const MIN_HEIGHT = 1.2;           // самый маленький саженец
 const SATURATION = 30;          // чем меньше, тем быстрее дерево толстеет: на 50 прослушиваниях уже ~80% размера и толщины
 const MAX_CLUMPS = 90;
 const LEAVES_PER_BRANCH = 8;    // мелких листьев на каждую ветку (то есть на каждое прослушивание)
@@ -281,10 +283,13 @@ function buildTree(name, plays, mood) {
 
   const g = growth(plays);
   const sz = 0.3 + 0.7 * g;
-  const crown = radiusOf(plays);
-  const H = (sp.h[0] + rs() * (sp.h[1] - sp.h[0])) * (0.35 + 0.65 * g);
-  const trunkR = (0.12 + 0.55 * g) * sp.thick;     // толстый уже на 50 прослушиваниях
-  const leafK = (0.5 + 0.5 * sz) * sp.leaf;
+  const hk = (sp.h[0] + rs() * (sp.h[1] - sp.h[0])) / 6;      // у пород своя высота: берёза и ель выше, сакура ниже
+  const H = Math.max(MIN_HEIGHT, hk * HEIGHT_PER_PLAY * Math.min(plays, 1000));
+  // чем выше дерево, тем толще ствол и шире крона, иначе оно превратится в палку
+  const sizeK = Math.pow(Math.min(12, Math.max(1, H / 6)), 0.65);
+  const crown = radiusOf(plays) * sizeK;
+  const trunkR = (0.12 + 0.55 * g) * sp.thick * sizeK;     // толстый уже на 50 прослушиваниях
+  const leafK = (0.5 + 0.5 * sz) * sp.leaf * Math.pow(sizeK, 0.8);
 
   const W = newMesh();   // ствол, сучья, ветки, корни, лианы
   const LF = newMesh();  // листва
@@ -325,7 +330,7 @@ function buildTree(name, plays, mood) {
   const limbs = [];
   trunks.forEach((tr, ti) => {
     for (let k = 0; k < sp.limbs; k++) {
-      const f0 = 0.42 + 0.4 * ((k * 0.618 + rs() * 0.3) % 1);
+      const f0 = (0.42 - 0.14 * Math.min(1, (sizeK - 1) / 2)) + (0.4 + 0.1 * Math.min(1, (sizeK - 1) / 2)) * ((k * 0.618 + rs() * 0.3) % 1);   // у высоких деревьев сучья начинаются ниже
       const a = (k / sp.limbs) * Math.PI * 2 + rs() * 0.7 + ti * 1.1;
       const horiz = crown * 0.62 * sp.reach * M.reachK * (0.78 + 0.45 * rs());
       const start = polyAt(tr.pts, f0);
@@ -348,9 +353,9 @@ function buildTree(name, plays, mood) {
 
   // ---- ветки: одна на каждое прослушивание (не больше 1000), листва собирается на их концах
   const nB = Math.min(plays, MAX_BRANCHES);
-  const clumpEvery = Math.max(1, Math.ceil(nB / MAX_CLUMPS));
+  const clumpEvery = Math.max(1, Math.ceil(nB / (MAX_CLUMPS * Math.min(1.5, sizeK))));   // у высоких деревьев облачков больше
   const clumpK = Math.min(1.8, 1 + 0.35 * Math.sqrt(clumpEvery - 1));
-  const branchR = 0.045 + 0.06 * g;
+  const branchR = (0.045 + 0.06 * g) * Math.pow(sizeK, 0.7);
   const tips = [];
   for (let i = 0; i < nB; i++) {
     const q = [rb(), rb(), rb(), rb(), rb(), rb()];
@@ -459,7 +464,7 @@ function buildTree(name, plays, mood) {
   for (let m = 0; m < nL && tips.length; m++) {
     const rl = rng(seed + 31337 + m * 131);
     const tp = tips[Math.floor(rl() * tips.length)];
-    const Ll = (1.2 + rl() * 2.2) * (0.5 + 0.5 * sz), sw = 0.18 * rl(), k = 0.6 + 0.4 * sz;
+    const Ll = (1.2 + rl() * 2.2) * (0.5 + 0.5 * sz) * sizeK, sw = 0.18 * rl() * sizeK, k = (0.6 + 0.4 * sz) * Math.sqrt(sizeK);
     tube(W, [tp, [tp[0] + sw, tp[1] - Ll * 0.5, tp[2] - sw], [tp[0] - sw, tp[1] - Ll, tp[2] + sw]], [0.05 * k, 0.042 * k, 0.018 * k], lianaColor, 3, true);
   }
 
@@ -491,7 +496,7 @@ function buildTree(name, plays, mood) {
   let extent = trunkR * 3;
   for (const k of clumpList) extent = Math.max(extent, Math.hypot(k.c[0], k.c[2]) + k.rad * Math.max(k.sx, k.sz) * 1.3);
 
-  return { group, species: sp.name, extent };
+  return { group, species: sp.name, extent, height: H };
 }
 
 function makePoints(n, R, cy, color, size, r, kind) {
@@ -576,7 +581,7 @@ function setSong(name, plays, mood, doLayout = true) {
       if (o.isPoints || o === old.group.userData.ring) o.material.dispose();
     });
   }
-  const { group, species, extent } = buildTree(name, plays, mood);
+  const { group, species, extent, height } = buildTree(name, plays, mood);
   if (old) group.position.copy(old.group.position);
   const R = extent;
   const ring = new THREE.Mesh(new THREE.RingGeometry(R * 0.95, R * 1.0, 40),
@@ -588,7 +593,7 @@ function setSong(name, plays, mood, doLayout = true) {
   group.userData.ring = ring;
   group.userData.leaves = group.children.find(o => o.isInstancedMesh) || null;
   scene.add(group);
-  songs.set(name, { name, plays, mood, group, species, extent });
+  songs.set(name, { name, plays, mood, group, species, extent, height });
   if (doLayout) layout();
   return species;
 }
@@ -697,6 +702,33 @@ function stepFly(now) {
   if (k >= 1) fly = null;
 }
 
+// движение по WASD: W и S вперёд и назад, A и D влево и вправо, E вверх, Q вниз, Shift быстрее
+const moveKeys = {};
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _mv = new THREE.Vector3();
+function moveCamera(dt) {
+  if (!(moveKeys.KeyW || moveKeys.KeyS || moveKeys.KeyA || moveKeys.KeyD || moveKeys.KeyQ || moveKeys.KeyE)) return;
+  fly = null;
+  _f.copy(controls.target).sub(camera.position); _f.y = 0;
+  if (_f.lengthSq() < 1e-6) _f.set(0, 0, -1);
+  _f.normalize();
+  _r.set(-_f.z, 0, _f.x);
+  // чем дальше камера, тем быстрее движение
+  const speed = Math.max(6, camera.position.distanceTo(controls.target) * 0.9) * ((moveKeys.ShiftLeft || moveKeys.ShiftRight) ? 2.5 : 1) * dt;
+  _mv.set(0, 0, 0);
+  if (moveKeys.KeyW) _mv.add(_f);
+  if (moveKeys.KeyS) _mv.sub(_f);
+  if (moveKeys.KeyD) _mv.add(_r);
+  if (moveKeys.KeyA) _mv.sub(_r);
+  if (moveKeys.KeyE) _mv.y += 1;
+  if (moveKeys.KeyQ) _mv.y -= 1;
+  if (_mv.lengthSq() === 0) return;
+  _mv.normalize().multiplyScalar(speed);
+  camera.position.add(_mv);
+  controls.target.add(_mv);
+  if (controls.target.y < 0) controls.target.y = 0;
+  if (camera.position.y < 1) camera.position.y = 1;
+}
+
 // вдали у деревьев рисуется меньше листьев: так лес с тысячами листьев не тормозит
 function updateLOD() {
   for (const s of songs.values()) {
@@ -714,9 +746,11 @@ const clock = new THREE.Clock();
 let frameN = 0;
 function loop() {
   requestAnimationFrame(loop);
+  const dt = Math.min(0.1, clock.getDelta());
+  moveCamera(dt);
   stepFly(performance.now());
   controls.update();
-  animatePoints(clock.getElapsedTime());
+  animatePoints(clock.elapsedTime);
   if (frameN++ % 20 === 0) updateLOD();
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
@@ -850,7 +884,7 @@ window.addEventListener('pointerup', (e) => {
   const rect = renderer.domElement.getBoundingClientRect();
   const v = new THREE.Vector3();
   for (const s of songs.values()) {
-    v.copy(s.group.position); v.y += 2; v.project(camera);
+    v.copy(s.group.position); v.y += s.height * 0.5; v.project(camera);
     const sx = (v.x + 1) / 2 * rect.width + rect.left;
     const sy = (1 - v.y) / 2 * rect.height + rect.top;
     if (sx >= x1 && sx <= x2 && sy >= y1 && sy <= y2) setSelected(s.name, true);
@@ -868,7 +902,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const rect = renderer.domElement.getBoundingClientRect(), v = new THREE.Vector3();
   let best = null, bd = 48;
   for (const s of songs.values()) {
-    v.copy(s.group.position); v.y += 3; v.project(camera);
+    v.copy(s.group.position); v.y += s.height * 0.5; v.project(camera);
     if (v.z > 1) continue;
     const d = Math.hypot((v.x + 1) / 2 * rect.width + rect.left - e.clientX, (1 - v.y) / 2 * rect.height + rect.top - e.clientY);
     if (d < bd) { bd = d; best = s; }
@@ -884,8 +918,8 @@ controls.addEventListener('start', () => { fly = null; });   // как толь�
 
 function focusOn(name) {
   const s = songs.get(name); if (!s) return;
-  const p = s.group.position, d = 8 + s.extent * 1.8;
-  flyTo([p.x + d * 0.6, 4 + d * 0.5, p.z + d * 0.8], [p.x, 3, p.z]);
+  const p = s.group.position, d = 8 + Math.max(s.extent * 1.8, s.height * 1.3), ty = s.height * 0.45;
+  flyTo([p.x + d * 0.6, ty + d * 0.4, p.z + d * 0.8], [p.x, ty, p.z]);
 }
 function topView() { flyTo([0.01, (forestR + 5) * 1.5 + 25, 0.01], [0, 0, 0]); }
 function biggest() {
@@ -925,8 +959,13 @@ async function toggleFS() {
 $('fsBtn').onclick = toggleFS;
 document.addEventListener('fullscreenchange', updateFSBtn);
 
+const typing = (e) => /INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '') || e.ctrlKey || e.metaKey || e.altKey;
+addEventListener('keyup', (e) => { delete moveKeys[e.code]; });
+addEventListener('blur', () => { for (const k in moveKeys) delete moveKeys[k]; });
+renderer.domElement.addEventListener('pointerdown', () => window.focus());   // чтобы клавиши работали и внутри встроенного окна
 addEventListener('keydown', (e) => {
-  if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (typing(e)) return;
+  if (/^(Key[WASDQE]|Shift(Left|Right))$/.test(e.code)) moveKeys[e.code] = true;
   const k = e.key.toLowerCase();
   if (k === 'f' || k === 'а') toggleFS();
   else if (k === 'r' || k === 'к') fitCamera();
