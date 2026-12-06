@@ -122,6 +122,19 @@ function readCookie(req, name) {
   return item ? decodeURIComponent(item.slice(name.length + 1)) : null;
 }
 
+async function requireStatsAuth(req, res, next) {
+  try {
+    if (process.env.API_KEY && req.get('x-api-key') === process.env.API_KEY) return next();
+    const session = await currentSession(req);
+    if (!session) return res.status(401).json({ error: 'unauthorized' });
+    req.duoSession = session;
+    next();
+  } catch (error) {
+    console.error('Statistics auth failed:', error.message);
+    res.status(500).json({ error: 'statistics_auth_failed' });
+  }
+}
+
 async function requireSession(req, res, next) {
   try {
     const session = await currentSession(req);
@@ -456,10 +469,7 @@ app.get('/api/home', async (req, res) => {
 });
 
 // Existing listening statistics endpoint.
-app.post('/plays', async (req, res) => {
-  if (req.get('x-api-key') !== process.env.API_KEY) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
+app.post('/plays', requireStatsAuth, async (req, res) => {
   const { track, artist, started_at, seconds_played, finished } = req.body || {};
   if (!track || !artist || !started_at || typeof seconds_played !== 'number') {
     return res.status(400).json({ error: 'bad input' });
@@ -477,7 +487,7 @@ app.post('/plays', async (req, res) => {
 });
 
 // Сколько раз сыграна каждая песня (считаем только нормальные прослушивания: 30 сек или дослушано)
-app.get('/counts', async (req, res) => {
+app.get('/counts', requireStatsAuth, async (req, res) => {
   if (req.get('x-api-key') !== process.env.API_KEY) {
     return res.status(401).json({ error: 'unauthorized' });
   }
@@ -498,7 +508,7 @@ app.get('/counts', async (req, res) => {
 });
 
 // Сохраняет названия песен, которые открыты в плеере
-app.post('/tracks', async (req, res) => {
+app.post('/tracks', requireStatsAuth, async (req, res) => {
   if (req.get('x-api-key') !== process.env.API_KEY) {
     return res.status(401).json({ error: 'unauthorized' });
   }
@@ -516,7 +526,7 @@ app.post('/tracks', async (req, res) => {
 });
 
 // Ручная правка числа прослушиваний для песни
-app.post('/manual', async (req, res) => {
+app.post('/manual', requireStatsAuth, async (req, res) => {
   if (req.get('x-api-key') !== process.env.API_KEY) {
     return res.status(401).json({ error: 'unauthorized' });
   }
