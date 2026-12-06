@@ -562,7 +562,7 @@
                 try {
                   const queueIds=youtubeQueue.map(item=>item.id).filter(Boolean);
                   const queueIndex=queueIds.indexOf(currentVideoId);
-                  if(queueIds.length>1&&queueIndex>=0)event.target.cuePlaylist({playlist:queueIds,index:queueIndex});
+                  if(queueIds.length>1&&queueIndex>=0)event.target.cuePlaylist(queueIds,queueIndex);
                   else event.target.cueVideoById(currentVideoId);
                 } catch(_){}
               }
@@ -791,7 +791,7 @@
         publishQueue();
         $('playWholePlaylist').addEventListener('click', () => {
           const ids = youtubeQueue.map(v => v.id).filter(Boolean);
-          if (ids.length) runYoutubeAction(() => ytPlayer.loadPlaylist({ playlist: ids, index: 0 }));
+          if (ids.length) { currentVideoId=ids[0]; const first=youtubeQueue.find(v=>v.id===currentVideoId); if(first){$('nowTitle').textContent=first.title||'YouTube';$('nowChannel').textContent=first.channel||'';} publishQueue(); runYoutubeAction(() => ytPlayer.loadPlaylist({ playlist: ids, index: 0 })); }
           showPage('player');
         });
         $('shuffleWholePlaylist').addEventListener('click', () => {
@@ -801,7 +801,7 @@
           }
           publishQueue();
           const ids = youtubeQueue.map(v => v.id).filter(Boolean);
-          if (ids.length) runYoutubeAction(() => ytPlayer.loadPlaylist({ playlist: ids, index: 0 }));
+          if (ids.length) { currentVideoId=ids[0]; const first=youtubeQueue.find(v=>v.id===currentVideoId); if(first){$('nowTitle').textContent=first.title||'YouTube';$('nowChannel').textContent=first.channel||'';} publishQueue(); runYoutubeAction(() => ytPlayer.loadPlaylist({ playlist: ids, index: 0 })); }
           showPage('player');
           status('Плейлист перемешан.');
         });
