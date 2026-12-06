@@ -805,7 +805,8 @@ app.get('/api/friends/:username/forest', requireSession, async (req, res) => {
       'SELECT 1 FROM friendships WHERE user_low=LEAST($1,$2) AND user_high=GREATEST($1,$2)',
       [me, friendId]
     );
-    if (friendId !== me && target.rows[0].forest_visibility !== 'public' && !friendship.rowCount) {
+    const visibility = target.rows[0].forest_visibility;
+    if (friendId !== me && (visibility === 'private' || (visibility === 'friends' && !friendship.rowCount))) {
       return res.status(403).json({ error: 'forest_private' });
     }
     const tracks = await pool.query(
