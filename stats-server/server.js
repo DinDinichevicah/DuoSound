@@ -1,25 +1,158 @@
 const express = require('express');
 const { Pool } = require('pg');
+const { google } = require('googleapis');
+const crypto = require('crypto');
+const path = require('path');
 
 const app = express();
-app.use(express.json());
-app.use(express.static(require('path').join(__dirname, 'public')));
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '1mb' }));
 
-// Разрешаем запросы из браузера с других адресов (например, с сайта плеера)
+// Serve the complete DuoSound website and API from the same origin.
+app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
+
+const allowedOrigins = [...new Set([
+  process.env.APP_URL || '',
+  ...(process.env.APP_ORIGINS || '').split(','),
+].map((value) => value.trim().replace(/\/+$/, '')).filter(Boolean))];
+
 app.use((req, res, next) => {
-  res.set('Access-Control-Allow-Origin', '*');
+  const origin = req.get('origin');
+  if (origin && !allowedOrigins.includes(origin)) return res.status(403).json({ error: 'origin_not_allowed' });
+  if (origin && allowedOrigins.includes(origin)) {
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
+    res.set('Access-Control-Allow-Credentials', 'true');
+  }
   res.set('Access-Control-Allow-Headers', 'Content-Type, x-api-key');
-  res.set('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+  res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
 });
 
-// Таблица создаётся сама при запуске сервера, если её ещё нет
+const PORT = process.env.PORT || 10000;
+const COOKIE_SECURE = process.env.COOKIE_SECURE === 'false' ? false : true;
+const COOKIE_SAMESITE = process.env.COOKIE_SAMESITE || (COOKIE_SECURE ? 'none' : 'lax');
+const SESSION_COOKIE = 'duosound_session';
+const STATE_COOKIE = 'duosound_oauth_state';
+const SESSION_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
+const FRONTEND_URL = (process.env.APP_URL || 'https://duosound.onrender.com').replace(/\/+$/, '');
+const REDIRECT_URI = process.env.GOOGLE_REDIRECT_URI || `https://duosound.onrender.com/auth/google/callback`;
+
+function cookieOptions(maxAge) {
+  return {
+    httpOnly: true,
+    secure: COOKIE_SECURE,
+    sameSite: COOKIE_SAMESITE,
+    path: '/',
+    maxAge,
+  };
+}
+
+function oauthClient() {
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
+    throw new Error('Google OAuth is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.');
+  }
+  return new google.auth.OAuth2(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET,
+    REDIRECT_URI
+  );
+}
+
+function tokenEncryptionKey() {
+  const encoded = process.env.TOKEN_ENCRYPTION_KEY;
+  if (!encoded) throw new Error('Set TOKEN_ENCRYPTION_KEY to a base64-encoded 32-byte key.');
+  const key = Buffer.from(encoded, 'base64');
+  if (key.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must decode to exactly 32 bytes.');
+  return key;
+}
+
+function encryptTokens(tokens) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', tokenEncryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(tokens), 'utf8'), cipher.final()]);
+  return {
+    __encrypted: true,
+    iv: iv.toString('base64'),
+    tag: cipher.getAuthTag().toString('base64'),
+    data: encrypted.toString('base64'),
+  };
+}
+
+function decryptTokens(payload) {
+  // Accept pre-encryption sessions during a rolling deployment.
+  if (!payload?.__encrypted) return payload;
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    tokenEncryptionKey(),
+    Buffer.from(payload.iv, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(payload.tag, 'base64'));
+  const decrypted = Buffer.concat([
+    decipher.update(Buffer.from(payload.data, 'base64')),
+    decipher.final(),
+  ]);
+  return JSON.parse(decrypted.toString('utf8'));
+}
+
+function youtubeClient(auth) {
+  return google.youtube({ version: 'v3', auth });
+}
+
+async function currentSession(req) {
+  const id = req.cookies?.[SESSION_COOKIE] || readCookie(req, SESSION_COOKIE);
+  if (!id) return null;
+  const result = await pool.query(
+    'SELECT session_id, email, name, picture, tokens FROM user_sessions WHERE session_id = $1 AND expires_at > now()',
+    [id]
+  );
+  return result.rows[0] || null;
+}
+
+function readCookie(req, name) {
+  const header = req.headers.cookie || '';
+  const item = header.split(';').map((part) => part.trim()).find((part) => part.startsWith(name + '='));
+  return item ? decodeURIComponent(item.slice(name.length + 1)) : null;
+}
+
+async function requireSession(req, res, next) {
+  try {
+    const session = await currentSession(req);
+    if (!session) return res.status(401).json({ error: 'not_signed_in' });
+    req.duoSession = session;
+    next();
+  } catch (error) {
+    console.error('Session lookup failed:', error.message);
+    res.status(500).json({ error: 'session_lookup_failed' });
+  }
+}
+
+function authenticatedYoutube(session) {
+  const auth = oauthClient();
+  const currentTokens = decryptTokens(session.tokens);
+  auth.setCredentials(currentTokens);
+  auth.on('tokens', async (tokens) => {
+    try {
+      const updated = { ...currentTokens, ...tokens };
+      await pool.query('UPDATE user_sessions SET tokens = $1 WHERE session_id = $2', [encryptTokens(updated), session.session_id]);
+    } catch (error) {
+      console.error('Token refresh save failed:', error.message);
+    }
+  });
+  return youtubeClient(auth);
+}
+
+function safeError(error) {
+  const status = error.code === 401 || error.code === 403 ? Number(error.code) : 500;
+  return { status, message: error.message || 'YouTube API request failed' };
+}
+
 async function init() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS plays (
@@ -32,26 +165,237 @@ async function init() {
       created_at TIMESTAMPTZ DEFAULT now()
     )
   `);
-  // Все песни, которые вы открывали локально (даже если ни разу не слушали)
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS tracks (
-      track TEXT PRIMARY KEY
+    CREATE TABLE IF NOT EXISTS tracks (track TEXT PRIMARY KEY)
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS manual_counts (track TEXT PRIMARY KEY, plays INTEGER NOT NULL)
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      session_id TEXT PRIMARY KEY,
+      email TEXT,
+      name TEXT,
+      picture TEXT,
+      tokens JSONB NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL
     )
   `);
-  // Ручные правки числа прослушиваний: если песня есть здесь, её число берётся отсюда
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS manual_counts (
-      track TEXT PRIMARY KEY,
-      plays INTEGER NOT NULL
-    )
-  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS user_sessions_expiry_idx ON user_sessions (expires_at)');
 }
 
-app.get('/', (req, res) => {
-  res.send('DuoSound stats: ok');
+app.get('/health', (req, res) => res.json({ ok: true }));
+
+// Google OAuth: the application never receives or stores the user's Google password.
+app.get('/auth/google', (req, res) => {
+  try {
+    const state = crypto.randomBytes(24).toString('hex');
+    res.cookie(STATE_COOKIE, state, cookieOptions(10 * 60 * 1000));
+    const authUrl = oauthClient().generateAuthUrl({
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: true,
+      state,
+      scope: [
+        'openid',
+        'email',
+        'profile',
+        'https://www.googleapis.com/auth/youtube.readonly',
+      ],
+    });
+    res.redirect(authUrl);
+  } catch (error) {
+    res.status(500).send(error.message);
+  }
 });
 
-// Запись одного прослушивания. Ключ API защищает от чужих записей.
+app.get('/auth/google/callback', async (req, res) => {
+  try {
+    const expectedState = readCookie(req, STATE_COOKIE);
+    res.clearCookie(STATE_COOKIE, { ...cookieOptions(0), maxAge: undefined });
+    if (!expectedState || !req.query.state || req.query.state !== expectedState) {
+      return res.status(400).send('OAuth state check failed. Return to DuoSound and try again.');
+    }
+    if (req.query.error) {
+      return res.redirect(`${FRONTEND_URL}/?auth=denied`);
+    }
+
+    const client = oauthClient();
+    const { tokens } = await client.getToken(String(req.query.code || ''));
+    client.setCredentials(tokens);
+    const oauth2 = google.oauth2({ auth: client, version: 'v2' });
+    const profile = await oauth2.userinfo.get();
+    const sessionId = crypto.randomBytes(32).toString('hex');
+
+    await pool.query(
+      `INSERT INTO user_sessions (session_id, email, name, picture, tokens, expires_at)
+       VALUES ($1, $2, $3, $4, $5, now() + interval '30 days')`,
+      [
+        sessionId,
+        profile.data.email || null,
+        profile.data.name || null,
+        profile.data.picture || null,
+        encryptTokens(tokens),
+      ]
+    );
+
+    res.cookie(SESSION_COOKIE, sessionId, cookieOptions(SESSION_MAX_AGE));
+    res.redirect(`${FRONTEND_URL}/?auth=success`);
+  } catch (error) {
+    console.error('Google OAuth callback failed:', error.message);
+    res.redirect(`${FRONTEND_URL}/?auth=error`);
+  }
+});
+
+app.post('/auth/logout', async (req, res) => {
+  try {
+    const id = readCookie(req, SESSION_COOKIE);
+    if (id) await pool.query('DELETE FROM user_sessions WHERE session_id = $1', [id]);
+    res.clearCookie(SESSION_COOKIE, { ...cookieOptions(0), maxAge: undefined });
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: 'logout_failed' });
+  }
+});
+
+app.get('/api/account', requireSession, (req, res) => {
+  const { email, name, picture } = req.duoSession;
+  res.json({ signedIn: true, email, name, picture });
+});
+
+app.get('/api/playlists', requireSession, async (req, res) => {
+  try {
+    const youtube = authenticatedYoutube(req.duoSession);
+    const response = await youtube.playlists.list({
+      part: 'snippet,contentDetails,status',
+      mine: true,
+      maxResults: 50,
+      pageToken: req.query.pageToken || undefined,
+    });
+    res.json({
+      items: (response.data.items || []).map((item) => ({
+        id: item.id,
+        title: item.snippet?.title || 'Без названия',
+        description: item.snippet?.description || '',
+        thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || '',
+        count: item.contentDetails?.itemCount ?? 0,
+        privacy: item.status?.privacyStatus || 'unknown',
+      })),
+      nextPageToken: response.data.nextPageToken || null,
+    });
+  } catch (error) {
+    const result = safeError(error);
+    res.status(result.status).json({ error: 'playlists_failed', message: result.message });
+  }
+});
+
+app.get('/api/playlists/:playlistId/videos', requireSession, async (req, res) => {
+  try {
+    const youtube = authenticatedYoutube(req.duoSession);
+    const response = await youtube.playlistItems.list({
+      part: 'snippet,contentDetails',
+      playlistId: req.params.playlistId,
+      maxResults: 50,
+      pageToken: req.query.pageToken || undefined,
+    });
+    res.json({
+      items: (response.data.items || []).map((item) => ({
+        id: item.contentDetails?.videoId || item.snippet?.resourceId?.videoId,
+        title: item.snippet?.title || 'Удалённое или недоступное видео',
+        channel: item.snippet?.videoOwnerChannelTitle || item.snippet?.channelTitle || '',
+        thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || '',
+      })).filter((item) => item.id),
+      nextPageToken: response.data.nextPageToken || null,
+    });
+  } catch (error) {
+    const result = safeError(error);
+    res.status(result.status).json({ error: 'playlist_videos_failed', message: result.message });
+  }
+});
+
+app.get('/api/subscriptions', requireSession, async (req, res) => {
+  try {
+    const youtube = authenticatedYoutube(req.duoSession);
+    const response = await youtube.subscriptions.list({
+      part: 'snippet',
+      mine: true,
+      maxResults: 50,
+      pageToken: req.query.pageToken || undefined,
+    });
+    res.json({
+      items: (response.data.items || []).map((item) => ({
+        id: item.snippet?.resourceId?.channelId,
+        title: item.snippet?.title || '',
+        description: item.snippet?.description || '',
+        thumbnail: item.snippet?.thumbnails?.default?.url || '',
+      })).filter((item) => item.id),
+      nextPageToken: response.data.nextPageToken || null,
+    });
+  } catch (error) {
+    const result = safeError(error);
+    res.status(result.status).json({ error: 'subscriptions_failed', message: result.message });
+  }
+});
+
+// Public YouTube search and popular videos use a server-side API key.
+app.get('/api/search', async (req, res) => {
+  if (!process.env.YOUTUBE_API_KEY) {
+    return res.status(503).json({ error: 'youtube_api_key_missing', message: 'Set YOUTUBE_API_KEY on the API server.' });
+  }
+  const query = String(req.query.q || '').trim().slice(0, 120);
+  if (!query) return res.json({ items: [] });
+  try {
+    const youtube = youtubeClient(process.env.YOUTUBE_API_KEY);
+    const response = await youtube.search.list({
+      part: 'snippet',
+      q: query,
+      type: 'video',
+      maxResults: 20,
+      safeSearch: 'moderate',
+    });
+    res.json({
+      items: (response.data.items || []).map((item) => ({
+        id: item.id?.videoId,
+        title: item.snippet?.title || '',
+        channel: item.snippet?.channelTitle || '',
+        thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || '',
+      })).filter((item) => item.id),
+    });
+  } catch (error) {
+    const result = safeError(error);
+    res.status(result.status).json({ error: 'search_failed', message: result.message });
+  }
+});
+
+app.get('/api/home', async (req, res) => {
+  if (!process.env.YOUTUBE_API_KEY) {
+    return res.status(503).json({ error: 'youtube_api_key_missing', message: 'Set YOUTUBE_API_KEY on the API server.' });
+  }
+  try {
+    const youtube = youtubeClient(process.env.YOUTUBE_API_KEY);
+    const response = await youtube.videos.list({
+      part: 'snippet,contentDetails,statistics',
+      chart: 'mostPopular',
+      regionCode: String(req.query.region || 'FI').slice(0, 2).toUpperCase(),
+      maxResults: 24,
+    });
+    res.json({
+      items: (response.data.items || []).map((item) => ({
+        id: item.id,
+        title: item.snippet?.title || '',
+        channel: item.snippet?.channelTitle || '',
+        thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.high?.url || '',
+      })),
+      source: 'popular',
+    });
+  } catch (error) {
+    const result = safeError(error);
+    res.status(result.status).json({ error: 'home_failed', message: result.message });
+  }
+});
+
+// Existing listening statistics endpoint.
 app.post('/plays', async (req, res) => {
   if (req.get('x-api-key') !== process.env.API_KEY) {
     return res.status(401).json({ error: 'unauthorized' });
@@ -66,9 +410,9 @@ app.post('/plays', async (req, res) => {
       [track, artist, started_at, Math.round(seconds_played), Boolean(finished)]
     );
     res.json({ ok: true });
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).json({ error: 'db' });
+  } catch (error) {
+    console.error('Play statistics write failed:', error.message);
+    res.status(500).json({ error: 'database_error' });
   }
 });
 
@@ -132,12 +476,9 @@ app.post('/manual', async (req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 10000;
 
-// Сначала открываем порт, чтобы Render видел, что сервис работает
-app.listen(PORT, () => console.log('Stats server on port ' + PORT));
+app.listen(PORT, () => console.log('DuoSound API on port ' + PORT));
 
-// Потом подключаемся к базе; ошибки будут видны в логах
 init()
   .then(() => console.log('Database ready'))
   .catch((err) => console.error('Database error:', err.message));
