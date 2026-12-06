@@ -247,8 +247,7 @@ async function init() {
     )
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
-  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');
-  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
   await pool.query(`
@@ -455,9 +454,13 @@ app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
   const cached = jamCache.get(userId);
-  if (cached && (Date.now() - cached.at < 15 * 60 * 1000 ||
-      (!forceRefresh && Date.now() - cached.at < 3 * 60 * 60 * 1000))) {
+  // Normal page visits use the 3-hour cache. An explicit refresh bypasses it,
+  // with a short 60-second guard against accidental quota-heavy button mashing.
+  if (cached && (!forceRefresh && Date.now() - cached.at < 3 * 60 * 60 * 1000)) {
     return res.json({ ...cached.data, cached: true });
+  }
+  if (cached && forceRefresh && Date.now() - cached.at < 60 * 1000) {
+    return res.json({ ...cached.data, cached: true, refreshCooldown: true });
   }
   try {
     const history = await pool.query(
@@ -497,8 +500,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
         const matchedArtists = historyArtists.filter(name => name.length > 2 && haystack.includes(name.toLocaleLowerCase())).length;
         candidates.set(id, {          id,
           title: videoTitle,          channel,
-          thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
-          score: weight + matchedArtists * 8 + (source === 'subscription' ? 3 : 0),
+          thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',          score: weight + matchedArtists * 8 + (source === 'subscription' ? 3 : 0),
           source,
           publishedAt: snippet.publishedAt || ''
         });
@@ -540,7 +542,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const response = await youtube.playlistItems.list({
         part: 'snippet,contentDetails',
         playlistId: channel.id,
-        maxResults: 15
+        maxResults: 50
       });
       addItems(response.data.items, 'subscription', 4);
     }
@@ -559,7 +561,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const response = await youtube.playlistItems.list({
         part: 'snippet,contentDetails',
         playlistId: playlist.id,
-        maxResults: 25
+        maxResults: 50
       });
       addItems(response.data.items, 'playlist', 2);
     }
@@ -592,7 +594,10 @@ app.get('/api/jam', requireSession, async (req, res) => {
     }
 
     const items = [...candidates.values()]
-      .sort((a, b) => b.score - a.score || String(b.publishedAt).localeCompare(String(a.publishedAt)))
+      // Keep relevance as the main signal, but add controlled randomness so
+      // explicit refreshes can surface different videos from the same pool.
+      .sort((a, b) => (b.score + Math.random() * 8) - (a.score + Math.random() * 8) ||
+        String(b.publishedAt).localeCompare(String(a.publishedAt)))
       .slice(0, 18)
       .map(({ score, source, publishedAt, ...item }) => item);
     const data = {
@@ -747,8 +752,7 @@ app.get('/api/videos/:videoId/comments', requireSession, async (req, res) => {
     });
     res.json({ items: (response.data.items || []).map(item => {      const top = item.snippet?.topLevelComment?.snippet || {};
       return { author: top.authorDisplayName || 'YouTube user', text: top.textDisplay || '', likeCount: top.likeCount || 0, publishedAt: top.publishedAt || '' };
-    }) });
-  } catch (error) {
+    }) });  } catch (error) {
     const result = safeError(error);
     const message = result.status === 403
       ? 'Для комментариев переподключи Google и разреши доступ к YouTube. Если автор отключил комментарии, они недоступны.'
@@ -997,8 +1001,7 @@ app.post('/api/friends/requests/:id/:action', requireSession, async (req, res) =
   finally { client.release(); }});
 
 app.delete('/api/friends/:username', requireSession, async (req, res) => {
-  try {
-    const target = await pool.query('SELECT google_id FROM user_profiles WHERE username=$1', [String(req.params.username).toLowerCase()]);
+  try {    const target = await pool.query('SELECT google_id FROM user_profiles WHERE username=$1', [String(req.params.username).toLowerCase()]);
     if (!target.rowCount) return res.status(404).json({ error: 'user_not_found' });
     await pool.query(
       'DELETE FROM friendships WHERE user_low=LEAST($1,$2) AND user_high=GREATEST($1,$2)',
