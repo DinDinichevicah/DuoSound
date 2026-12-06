@@ -26,7 +26,7 @@ app.use((req, res, next) => {
     res.set('Access-Control-Allow-Credentials', 'true');
   }
   res.set('Access-Control-Allow-Headers', 'Content-Type, x-api-key');
-  res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -471,18 +471,22 @@ app.get('/api/home', async (req, res) => {
 // Existing listening statistics endpoint.
 app.post('/plays', requireStatsAuth, async (req, res) => {
   const { track, artist, started_at, seconds_played, finished } = req.body || {};
-  if (!track || !artist || !started_at || typeof seconds_played !== 'number') {
-    return res.status(400).json({ error: 'bad input' });
+  const safeTrack = typeof track === 'string' ? track.trim().slice(0, 300) : '';
+  const safeArtist = typeof artist === 'string' ? artist.trim().slice(0, 300) : '';
+  const seconds = Number(seconds_played);
+  const started = new Date(started_at);
+  if (!safeTrack || !safeArtist || !started_at || Number.isNaN(started.getTime()) || !Number.isFinite(seconds) || seconds < 0 || seconds > 86400) {
+    return res.status(400).json({ error: 'bad_input', message: 'Track, artist, valid start time and non-negative listening seconds are required.' });
   }
   try {
-    await pool.query(
-      'INSERT INTO plays (track, artist, started_at, seconds_played, finished) VALUES ($1, $2, $3, $4, $5)',
-      [track, artist, started_at, Math.round(seconds_played), Boolean(finished)]
+    const result = await pool.query(
+      'INSERT INTO plays (track, artist, started_at, seconds_played, finished) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+      [safeTrack, safeArtist, started.toISOString(), Math.round(seconds), Boolean(finished)]
     );
-    res.json({ ok: true });
+    res.json({ ok: true, id: result.rows[0]?.id, counted: seconds >= 30 || Boolean(finished) });
   } catch (error) {
     console.error('Play statistics write failed:', error.message);
-    res.status(500).json({ error: 'database_error' });
+    res.status(500).json({ error: 'database_error', message: 'Could not save listening event.' });
   }
 });
 
