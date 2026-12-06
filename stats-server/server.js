@@ -510,6 +510,39 @@ app.get('/api/playlists/:playlistId/videos', requireSession, async (req, res) =>
   }
 });
 
+
+app.get('/api/videos/:videoId/related', async (req, res) => {
+  try {
+    const videoId = String(req.params.videoId || '');
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
+    const youtube = req.duoSession ? authenticatedYoutube(req.duoSession) : google.youtube({ version: 'v3', auth: process.env.YOUTUBE_API_KEY });
+    const response = await youtube.search.list({ part: 'snippet', relatedToVideoId: videoId, type: 'video', maxResults: 18 });
+    res.json({ items: (response.data.items || []).map(item => ({
+      id: item.id?.videoId, title: item.snippet?.title || '', channel: item.snippet?.channelTitle || '',
+      thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || ''
+    })).filter(item => item.id) });
+  } catch (error) {
+    const result = safeError(error); res.status(result.status).json({ error: 'related_videos_failed', message: result.message });
+  }
+});
+
+app.get('/api/videos/:videoId/comments', requireSession, async (req, res) => {
+  try {
+    const videoId = String(req.params.videoId || '');
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
+    const youtube = authenticatedYoutube(req.duoSession);
+    const response = await youtube.commentThreads.list({
+      part: 'snippet,replies', videoId, maxResults: 30, order: 'relevance', textFormat: 'plainText'
+    });
+    res.json({ items: (response.data.items || []).map(item => {
+      const top = item.snippet?.topLevelComment?.snippet || {};
+      return { author: top.authorDisplayName || 'YouTube user', text: top.textDisplay || '', likeCount: top.likeCount || 0, publishedAt: top.publishedAt || '' };
+    }) });
+  } catch (error) {
+    const result = safeError(error); res.status(result.status).json({ error: 'comments_unavailable', message: result.message });
+  }
+});
+
 app.get('/api/subscriptions', requireSession, async (req, res) => {
   try {
     const youtube = authenticatedYoutube(req.duoSession);
