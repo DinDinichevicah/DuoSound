@@ -189,14 +189,15 @@
         try{
           if(add){const r=await fetch('/api/friends/requests',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:add.dataset.addFriend})});if(!r.ok)throw new Error('Не удалось отправить заявку.');add.disabled=true;add.textContent='Отправлено';}
           if(decision){const r=await fetch('/api/friends/requests/'+decision.dataset.request+'/'+decision.dataset.action,{method:'POST',credentials:'include'});if(!r.ok)throw new Error('Не удалось обновить заявку.');loadFriends();}
-          if(open){const r=await fetch('/api/friends/'+encodeURIComponent(open.dataset.openFriend)+'/forest',{credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error==='forest_private'?'Лес закрыт для просмотра.':'Не удалось открыть лес.');activate('forest');document.getElementById('forestFrame').contentWindow.postMessage({type:'duosound:friend-forest',profile:d.profile,tracks:d.tracks},location.origin);hintNode.textContent='Лес друга: '+d.profile.display_name;}
+          if(open){const r=await fetch('/api/friends/'+encodeURIComponent(open.dataset.openFriend)+'/forest',{credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error==='forest_private'?'Лес закрыт для просмотра.':'Не удалось открыть лес.');viewedFriendForest=d;activate('forest');document.getElementById('forestFrame').contentWindow.postMessage({type:'duosound:friend-forest',profile:d.profile,tracks:d.tracks},location.origin);hintNode.textContent='Лес друга: '+d.profile.display_name;}
         }catch(err){alert(err.message);}
       });
       buttons.forEach(button=>button.addEventListener('click',()=>{if(button.dataset.view==='insights')loadInsights();if(button.dataset.view==='friends')loadFriends();}));
-      async function openTreeCard(name,plays){
+      async function openTreeCard(name,plays,isRemote=false){
         const parts=String(name||'').split(' — '),title=parts.shift()||name,artist=parts.join(' — ');
         document.getElementById('treeTitle').textContent=title;document.getElementById('treeArtist').textContent=artist||'Исполнитель не указан';document.getElementById('treePlays').textContent=Number(plays||0).toLocaleString('ru-RU');document.getElementById('treeTime').textContent='…';
         document.getElementById('treeHistory').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="16">Загружаем историю…</text>';treeModal.classList.add('open');
+        if(isRemote&&viewedFriendForest){const record=(viewedFriendForest.tracks||[]).find(t=>t.track===title&&(!artist||t.artist===artist));const sec=Number(record?.seconds_listened||0);document.getElementById('treePlays').textContent=Number(record?.plays||plays||0).toLocaleString('ru-RU');document.getElementById('treeTime').textContent=sec>=3600?Math.floor(sec/3600)+' ч':Math.floor(sec/60)+' мин';document.getElementById('treeHistory').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="14">История друга доступна в статистике его леса.</text>';document.getElementById('playTreeTrack').style.display='none';return;}document.getElementById('playTreeTrack').style.display='';
         try{const url='/api/insights/track?track='+encodeURIComponent(title)+'&artist='+encodeURIComponent(artist);const r=await fetch(url,{credentials:'include'});if(!r.ok)throw new Error('Войди, чтобы увидеть подробную историю.');const d=await r.json();const sec=Number(d.summary?.seconds_listened||0);document.getElementById('treePlays').textContent=Number(d.summary?.plays||0).toLocaleString('ru-RU');document.getElementById('treeTime').textContent=sec>=3600?Math.floor(sec/3600)+' ч '+Math.floor(sec%3600/60)+' мин':Math.floor(sec/60)+' мин';const history=d.history||[];const values=history.slice(-30).map(x=>Number(x.plays)||0);if(values.length){const max=Math.max(1,...values),pts=values.map((v,i)=>[20+i*(560/Math.max(1,values.length-1)),130-v/max*105]);document.getElementById('treeHistory').innerHTML='<polyline fill="none" stroke="#b995ed" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="'+pts.map(p=>p.join(',')).join(' ')+'"/><text x="20" y="146" fill="#a9a2b7" font-size="10">Последние '+values.length+' дней · эта песня</text>';}else document.getElementById('treeHistory').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="16">История появится после прослушиваний</text>';}catch(e){document.getElementById('treeTime').textContent='—';document.getElementById('treeHistory').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="14">'+escapeText(e.message)+'</text>';}
       }
       const musicCore = window.DuoMusicCore;
@@ -208,7 +209,7 @@
       const toggleButton = document.getElementById('togglePlayback');
       let activeSource = null;
       let playbackState = 'paused';
-      let currentPosition=0,currentDuration=0,expandedQueue=[];
+      let currentPosition=0,currentDuration=0,expandedQueue=[],viewedFriendForest=null;
       const playerModal=document.getElementById('playerModal'),treeModal=document.getElementById('treeModal');
       function showPlayer(){playerModal.classList.add('open');playerModal.setAttribute('aria-hidden','false');}
       function hidePlayer(){playerModal.classList.remove('open');playerModal.setAttribute('aria-hidden','true');}
@@ -283,7 +284,7 @@
           document.getElementById('playerSeek').value=currentDuration?Math.round(currentPosition/currentDuration*1000):0;
         }
         if(data.type==='duosound:queue'){expandedQueue=Array.isArray(data.items)?data.items:[];renderExpandedQueue();}
-        if(data.type==='duosound:tree-select'){openTreeCard(data.name,data.plays);}
+        if(data.type==='duosound:tree-select'){openTreeCard(data.name,data.plays,Boolean(data.remote));}
       });
     })();
   </script>
