@@ -562,10 +562,8 @@
               if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
               if (!pendingYoutubeAction && currentVideoId && !youtubeSession) {
                 try {
-                  const queueIds=youtubeQueue.map(item=>item.id).filter(Boolean);
-                  const queueIndex=queueIds.indexOf(currentVideoId);
-                  if(queueIds.length>1&&queueIndex>=0)event.target.cuePlaylist(queueIds,queueIndex);
-                  else event.target.cueVideoById(currentVideoId);
+                  // Restore only the current item; DuoSound controls subsequent queue items.
+                  event.target.cueVideoById(currentVideoId);
                 } catch(_){}
               }
               if (pendingYoutubeAction) {
