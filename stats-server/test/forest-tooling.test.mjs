@@ -88,6 +88,26 @@ test('Local music statistics and manual forest edits use a durable retry queue',
 });
 
 
+test('embedded YouTube player is unified, responsive, and hides developer diagnostics', () => {
+  assert.ok(youtube.includes('get("embed")==="1"'));
+  assert.ok(youtube.includes('body.embed>.top,body.embed>.layout>aside'));
+  assert.ok(youtube.includes('id="relatedAsideGrid"'));
+  assert.ok(youtube.includes('id="youtubeQueue"'));
+  assert.ok(!youtube.includes('<details id="diagnostics"'));
+  assert.ok(appShell.includes('/youtube.html?embed=1'));
+  assert.ok(appShell.includes('body.has-track .playerbar'));
+});
+
+test('YouTube recommendations use supported search queries and video likes use OAuth', () => {
+  assert.ok(server.includes("app.get('/api/videos/:videoId/related'"));
+  assert.ok(server.includes('youtube.search.list({ part: \'snippet\', q: query'));
+  assert.ok(!server.includes('relatedToVideoId: videoId'));
+  assert.ok(server.includes("app.post('/api/videos/:videoId/like'"));
+  assert.ok(server.includes('youtube.videos.rate({ id: videoId, rating: \'like\' })'));
+  assert.ok(server.includes('https://www.googleapis.com/auth/youtube.force-ssl'));
+  assert.ok(youtube.includes('id="likeVideo"'));
+});
+
 test('same-origin API requests are not rejected by a mismatched APP_URL alias', () => {
   assert.ok(server.includes("new URL(origin).host === req.get('host')"));
   assert.ok(server.includes("if (origin && !sameOrigin && !explicitlyAllowed)"));

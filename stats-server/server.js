@@ -345,6 +345,7 @@ app.get('/auth/google', (req, res) => {
         'email',
         'profile',
         'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/youtube.force-ssl',
       ],
     });
     res.redirect(authUrl);
@@ -515,12 +516,18 @@ app.get('/api/videos/:videoId/related', async (req, res) => {
   try {
     const videoId = String(req.params.videoId || '');
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
-    const youtube = req.duoSession ? authenticatedYoutube(req.duoSession) : google.youtube({ version: 'v3', auth: process.env.YOUTUBE_API_KEY });
-    const response = await youtube.search.list({ part: 'snippet', relatedToVideoId: videoId, type: 'video', maxResults: 18 });
+    const session = await currentSession(req);
+    const youtube = session ? authenticatedYoutube(session) : google.youtube({ version: 'v3', auth: process.env.YOUTUBE_API_KEY });
+    const details = await youtube.videos.list({ part: 'snippet', id: videoId, maxResults: 1 });
+    const snippet = details.data.items?.[0]?.snippet;
+    if (!snippet) return res.json({ items: [] });
+    // relatedToVideoId was deprecated by YouTube; use title + channel as a discovery query instead.
+    const query = [snippet.title, snippet.channelTitle].filter(Boolean).join(' ').slice(0, 180);
+    const response = await youtube.search.list({ part: 'snippet', q: query, type: 'video', maxResults: 18, regionCode: 'FI', safeSearch: 'moderate' });
     res.json({ items: (response.data.items || []).map(item => ({
       id: item.id?.videoId, title: item.snippet?.title || '', channel: item.snippet?.channelTitle || '',
       thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || ''
-    })).filter(item => item.id) });
+    })).filter(item => item.id && item.id !== videoId) });
   } catch (error) {
     const result = safeError(error); res.status(result.status).json({ error: 'related_videos_failed', message: result.message });
   }
@@ -539,7 +546,27 @@ app.get('/api/videos/:videoId/comments', requireSession, async (req, res) => {
       return { author: top.authorDisplayName || 'YouTube user', text: top.textDisplay || '', likeCount: top.likeCount || 0, publishedAt: top.publishedAt || '' };
     }) });
   } catch (error) {
-    const result = safeError(error); res.status(result.status).json({ error: 'comments_unavailable', message: result.message });
+    const result = safeError(error);
+    const message = result.status === 403
+      ? 'Для комментариев переподключи Google и разреши доступ к YouTube. Если автор отключил комментарии, они недоступны.'
+      : result.status === 401 ? 'Сессия YouTube истекла. Войди через Google ещё раз.' : 'YouTube временно не отдаёт комментарии.';
+    res.status(result.status).json({ error: 'comments_unavailable', message });
+  }
+});
+
+app.post('/api/videos/:videoId/like', requireSession, async (req, res) => {
+  try {
+    const videoId = String(req.params.videoId || '');
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
+    const youtube = authenticatedYoutube(req.duoSession);
+    await youtube.videos.rate({ id: videoId, rating: 'like' });
+    res.json({ ok: true, videoId, rating: 'like' });
+  } catch (error) {
+    const result = safeError(error);
+    const message = result.status === 403
+      ? 'Чтобы ставить лайки, переподключи Google и разреши доступ к YouTube.'
+      : result.status === 401 ? 'Сессия YouTube истекла. Войди через Google ещё раз.' : 'Не удалось поставить лайк. Попробуй позже.';
+    res.status(result.status).json({ error: 'video_like_failed', message });
   }
 });
 
