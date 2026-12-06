@@ -79,3 +79,10 @@ test('Local music statistics and manual forest edits use a durable retry queue',
   assert.ok(indexPage.includes("queueStatsWrite('/manual'"));
   assert.ok(forest3dSource.includes('persist = true'));
 });
+
+
+test('same-origin API requests are not rejected by a mismatched APP_URL alias', () => {
+  assert.ok(server.includes("new URL(origin).host === req.get('host')"));
+  assert.ok(server.includes("if (origin && !sameOrigin && !explicitlyAllowed)"));
+  assert.ok(server.includes("app.post('/auth/logout'"));
+});
