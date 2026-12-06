@@ -429,7 +429,9 @@
       if (!id) return;
       finishYoutubeSession(false);
       currentVideoId=id;
-      youtubeQueue=[{id,title,channel,thumbnail:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'}];publishQueue();
+      const queued = youtubeQueue.find(item=>item.id===id);
+      if (youtubeQueue.length < 2 || !queued) youtubeQueue=[{id,title,channel,thumbnail:'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg'}];
+      publishQueue();
       $('nowTitle').textContent = title;
       $('nowChannel').textContent = channel;
       $('playerUrl').value = 'https://www.youtube.com/watch?v=' + id;
