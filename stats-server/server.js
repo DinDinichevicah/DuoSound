@@ -2,10 +2,14 @@ const express = require('express');
 const { Pool } = require('pg');
 const { google } = require('googleapis');
 const crypto = require('crypto');
+const path = require('path');
 
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
+
+// Serve the complete DuoSound website and API from the same origin.
+app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
 
 const allowedOrigins = [...new Set([
   process.env.APP_URL || '',
@@ -180,10 +184,6 @@ async function init() {
   `);
   await pool.query('CREATE INDEX IF NOT EXISTS user_sessions_expiry_idx ON user_sessions (expires_at)');
 }
-
-app.get('/', (req, res) => {
-  res.send('DuoSound API: ok');
-});
 
 app.get('/health', (req, res) => res.json({ ok: true }));
 
