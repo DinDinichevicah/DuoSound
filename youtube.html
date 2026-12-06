@@ -644,7 +644,7 @@
     setPlayerTab(activePlayerTab);
     async function loadComments(){const box=$('commentsPanel');if(!currentVideoId){box.innerHTML='<div class="empty">Сначала выбери видео.</div>';return;}box.innerHTML='<div class="empty">Загружаем комментарии…</div>';try{const d=await api('/api/videos/'+currentVideoId+'/comments');box.innerHTML=(d.items||[]).map(x=>'<article class="comment"><b>'+escapeHtml(x.author)+'</b><p>'+escapeHtml(x.text)+'</p><div class="comment-actions">❤ '+Number(x.likeCount||0)+' лайков <span>·</span>'+escapeHtml(x.publishedAt?new Date(x.publishedAt).toLocaleDateString('ru-RU'):'')+'</div></article>').join('')||'<div class="empty">У этого видео пока нет комментариев.</div>';}catch(e){const m=e.message||'';const friendly=/403|permission|insufficient|scope/i.test(m)?'Для комментариев переподключи Google и разреши доступ к YouTube.':/404|disabled|turned off/i.test(m)?'Автор отключил комментарии к этому видео.':'YouTube временно не отдаёт комментарии. Попробуй позже.';box.innerHTML='<div class="empty">'+friendly+'</div>';}}
     async function loadRelated(){const box=$('relatedAsideGrid')||$('relatedGrid');if(!currentVideoId){box.innerHTML='<div class="empty">Сначала выбери видео.</div>';return;}box.innerHTML='<div class="empty">Подбираем похожие видео…</div>';try{const d=await api('/api/videos/'+currentVideoId+'/related');const items=(d.items||[]).filter(x=>x.id!==currentVideoId);box.innerHTML=items.map(x=>'<article class="recommend-tile" data-recommend="'+escapeAttr(x.id)+'" data-title="'+escapeAttr(x.title)+'" data-channel="'+escapeAttr(x.channel)+'"><img loading="lazy" src="'+escapeAttr(x.thumbnail)+'" alt=""><div><strong>'+escapeHtml(x.title)+'</strong><small>'+escapeHtml(x.channel)+'</small></div></article>').join('')||'<div class="empty">Пока не удалось подобрать похожие видео.</div>';box.querySelectorAll('[data-recommend]').forEach(n=>n.addEventListener('click',()=>playVideo(n.dataset.recommend,n.dataset.title,n.dataset.channel)));}catch(e){box.innerHTML='<div class="empty">Рекомендации временно недоступны. Попробуй позже.</div>';}}
-    $('shuffleVideos').addEventListener('click',()=>{if(youtubeQueue.length<2){status('Сначала открой плейлист с несколькими видео.');return;}for(let i=youtubeQueue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[youtubeQueue[i],youtubeQueue[j]]=[youtubeQueue[j],youtubeQueue[i]];}publishQueue();const ids=youtubeQueue.map(v=>v.id).filter(Boolean);runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:0}));status('Очередь плейлиста перемешана.');});
+    $('shuffleVideos').addEventListener('click',()=>{if(youtubeQueue.length<2){status('Сначала открой плейлист с несколькими видео.');return;}for(let i=youtubeQueue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[youtubeQueue[i],youtubeQueue[j]]=[youtubeQueue[j],youtubeQueue[i]];}const ids=youtubeQueue.map(v=>v.id).filter(Boolean);if(ids.length){currentVideoId=ids[0];const first=youtubeQueue.find(v=>v.id===currentVideoId);if(first){$('nowTitle').textContent=first.title||'YouTube';$('nowChannel').textContent=first.channel||'';}publishQueue();}runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:0}));status('Очередь плейлиста перемешана.');});
     $('refreshSubscriptions').addEventListener('click',loadSubscriptions);
     function playVideo(id, title = 'YouTube video', channel = '') {
       if (!id) return;
@@ -785,7 +785,6 @@
           writePlaylistCache('playlist:' + playlist.id, videos);
         }
         youtubeQueue = videos;
-        persistPlayback();
         renderVideos($('playlistVideoCards'), videos);
         persistPlayback();
         publishQueue();
@@ -799,7 +798,6 @@
             const j = Math.floor(Math.random() * (i + 1));
             [youtubeQueue[i], youtubeQueue[j]] = [youtubeQueue[j], youtubeQueue[i]];
           }
-          publishQueue();
           const ids = youtubeQueue.map(v => v.id).filter(Boolean);
           if (ids.length) { currentVideoId=ids[0]; const first=youtubeQueue.find(v=>v.id===currentVideoId); if(first){$('nowTitle').textContent=first.title||'YouTube';$('nowChannel').textContent=first.channel||'';} publishQueue(); runYoutubeAction(() => ytPlayer.loadPlaylist({ playlist: ids, index: 0 })); }
           showPage('player');
