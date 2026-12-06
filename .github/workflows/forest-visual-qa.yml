@@ -38,6 +38,9 @@ jobs:
       - name: Check backend JavaScript syntax
         working-directory: stats-server
         run: npm run test:server
+      - name: Check inline frontend JavaScript syntax
+        working-directory: stats-server
+        run: npm run test:html
       - name: Run forest tooling tests
         working-directory: stats-server
         run: npm run test:forest
