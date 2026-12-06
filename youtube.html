@@ -274,7 +274,8 @@
       session.reporting=true;
       flushYoutubeOutbox();
     }
-    window.addEventListener('online',flushYoutubeOutbox);\n    diag('PLAYER_DIAGNOSTICS_READY');
+    window.addEventListener('online',flushYoutubeOutbox);
+    diag('PLAYER_DIAGNOSTICS_READY');
     flushYoutubeOutbox();
     function finishYoutubeSession(finished = false) {
       if (!youtubeSession) return;
