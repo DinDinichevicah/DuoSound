@@ -516,7 +516,8 @@ app.get('/api/videos/:videoId/related', async (req, res) => {
   try {
     const videoId = String(req.params.videoId || '');
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
-    const youtube = req.duoSession ? authenticatedYoutube(req.duoSession) : google.youtube({ version: 'v3', auth: process.env.YOUTUBE_API_KEY });
+    const session = await currentSession(req);
+    const youtube = session ? authenticatedYoutube(session) : google.youtube({ version: 'v3', auth: process.env.YOUTUBE_API_KEY });
     const details = await youtube.videos.list({ part: 'snippet', id: videoId, maxResults: 1 });
     const snippet = details.data.items?.[0]?.snippet;
     if (!snippet) return res.json({ items: [] });
