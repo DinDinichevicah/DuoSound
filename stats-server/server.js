@@ -219,6 +219,8 @@ async function init() {
       created_at TIMESTAMPTZ DEFAULT now()
     )
   `);
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tracks (track TEXT PRIMARY KEY)
   `);
@@ -525,20 +527,29 @@ app.get('/api/home', async (req, res) => {
 
 // Existing listening statistics endpoint.
 app.post('/plays', requireStatsAuth, async (req, res) => {
-  const { track, artist, started_at, seconds_played, finished } = req.body || {};
+  const { track, artist, started_at, seconds_played, finished, event_id } = req.body || {};
   const safeTrack = typeof track === 'string' ? track.trim().slice(0, 300) : '';
   const safeArtist = typeof artist === 'string' ? artist.trim().slice(0, 300) : '';
   const seconds = Number(seconds_played);
   const started = new Date(started_at);
-  if (!safeTrack || !safeArtist || !started_at || Number.isNaN(started.getTime()) || !Number.isFinite(seconds) || seconds < 0 || seconds > 86400) {
+  const eventId = typeof event_id === 'string' && /^[a-zA-Z0-9._:-]{8,120}$/.test(event_id) ? event_id : null;
+  if (!safeTrack || !safeArtist || !started_at || Number.isNaN(started.getTime()) || !Number.isFinite(seconds) || seconds < 0 || seconds > 86400 || (event_id && !eventId)) {
     return res.status(400).json({ error: 'bad_input', message: 'Track, artist, valid start time and non-negative listening seconds are required.' });
   }
   try {
     const result = await pool.query(
-      'INSERT INTO plays (track, artist, started_at, seconds_played, finished) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [safeTrack, safeArtist, started.toISOString(), Math.round(seconds), Boolean(finished)]
+      `INSERT INTO plays (track, artist, started_at, seconds_played, finished, event_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING
+       RETURNING id`,
+      [safeTrack, safeArtist, started.toISOString(), Math.round(seconds), Boolean(finished), eventId]
     );
-    res.json({ ok: true, id: result.rows[0]?.id, counted: seconds >= 30 || Boolean(finished) });
+    res.json({
+      ok: true,
+      id: result.rows[0]?.id || null,
+      duplicate: result.rowCount === 0,
+      counted: seconds >= 30 || Boolean(finished)
+    });
   } catch (error) {
     console.error('Play statistics write failed:', error.message);
     res.status(500).json({ error: 'database_error', message: 'Could not save listening event.' });
