@@ -924,14 +924,14 @@ app.get('/api/leaderboard', async (req, res) => {
 
 // Existing listening statistics endpoint.
 app.post('/plays', requireStatsAuth, async (req, res) => {
-  const { track, artist, started_at, seconds_played, finished, event_id } = req.body || {};
+  const { track, artist, started_at, seconds_played, event_id } = req.body || {};
   const safeTrack = typeof track === 'string' ? track.trim().slice(0, 300) : '';
   const safeArtist = typeof artist === 'string' ? artist.trim().slice(0, 300) : '';
   const seconds = Number(seconds_played);
   const started = new Date(started_at);
   const eventId = typeof event_id === 'string' && /^[a-zA-Z0-9._:-]{8,120}$/.test(event_id) ? event_id : null;
   if (!safeTrack || !safeArtist || !started_at || Number.isNaN(started.getTime()) || !Number.isFinite(seconds) || seconds < 0 || seconds > 86400 || (event_id && !eventId)) {
-    return res.status(400).json({ error: 'bad_input', message: 'Track, artist, valid start time and non-negative listening seconds are required.' });
+    return res.status(400).json({ error: 'bad_input', message: 'Track, artist, valid start time and a non-negative scrobble threshold are required.' });
   }
   try {
     const counted = seconds >= 30;
