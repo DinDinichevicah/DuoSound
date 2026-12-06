@@ -1,0 +1,50 @@
+name: Forest visual QA
+
+on:
+  pull_request:
+    paths:
+      - 'forest3d.html'
+      - 'stats-server/**'
+      - 'Dockerfile'
+      - '.github/workflows/**'
+  push:
+    branches:
+      - main
+      - feature/forest-phase-0
+    paths:
+      - 'forest3d.html'
+      - 'stats-server/**'
+      - 'Dockerfile'
+
+jobs:
+  forest-qa:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        working-directory: stats-server
+        run: npm install
+      - name: Install Chromium
+        working-directory: stats-server
+        run: npx playwright install --with-deps chromium
+      - name: Vendor Three.js
+        working-directory: stats-server
+        run: npm run vendor:three
+      - name: Run forest tooling tests
+        working-directory: stats-server
+        run: npm run test:forest
+      - name: Capture forest screenshots
+        working-directory: stats-server
+        run: npm run shots
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: duosound-forest-shots
+          path: stats-server/artifacts/forest-shots/*.png
+          if-no-files-found: warn
