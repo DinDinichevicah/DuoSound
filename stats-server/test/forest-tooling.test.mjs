@@ -42,7 +42,8 @@ test('forest preserves the core growth contract and uses local Three.js', () => 
     "d.type === 'upsert'",
     "d.type === 'now-playing'"
   ]) assert.ok(source.includes(marker), `Missing contract marker: ${marker}`);
-  assert.ok(source.includes('body.embed #ui, body.embed #bar, body.embed #help'));
+  assert.ok(source.includes('body.embed #ui, body.embed #help'));
+  assert.ok(source.includes('body.embed #bar .row:nth-child(2)'));
   assert.ok(source.includes('/vendor/three/build/three.module.js'));
   assert.ok(source.includes('/vendor/three/examples/jsm/'));
   assert.ok(!source.includes('cdn.jsdelivr.net/npm/three@'));
@@ -59,7 +60,7 @@ test('YouTube playback creates and highlights the matching forest tree', () => {
   assert.ok(!server.includes("seconds_played >= 30 OR finished"));
   assert.ok(server.includes('const counted = seconds >= 30;'));
   assert.ok(server.includes('counted ? 30 : 0'));
-  assert.ok(server.includes('VALUES ($1, $2, $3, $4, false, $5, $6)'));
+  assert.ok(server.includes('SELECT $1, $2, $3, $4, false, $5, $6'));
   assert.ok(!server.includes('seconds_listened'));
   assert.ok(!appShell.includes('Время прослушивания'));
 });
@@ -80,11 +81,17 @@ test('YouTube listening writes are queued locally and retried with idempotent ev
   assert.ok(server.includes('ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING'));
 });
 
-test('Local music statistics and manual forest edits use a durable retry queue', () => {
+test('Public forest is read-only and manual count edits are admin-gated', () => {
   assert.ok(indexPage.includes('duosound.stats-outbox.v1'));
   assert.ok(indexPage.includes('queueStatsWrite'));
-  assert.ok(indexPage.includes("queueStatsWrite('/manual'"));
-  assert.ok(forest3dSource.includes('persist = true'));
+  assert.ok(!indexPage.includes("queueStatsWrite('/manual'"));
+  assert.ok(!indexPage.includes('saveManual('));
+  assert.ok(server.includes("app.post('/manual', async"));
+  assert.ok(server.includes('DUOSOUND_ADMIN_KEY'));
+  assert.ok(server.includes("app.post('/plays', requireSession"));
+  assert.ok(server.includes("interval '30 seconds'"));
+  assert.ok(forest3dSource.includes('remoteForestMode || embed'));
+  assert.ok(forest3dSource.includes('e.source !== parent || e.origin !== location.origin'));
 });
 
 
@@ -112,4 +119,15 @@ test('same-origin API requests are not rejected by a mismatched APP_URL alias', 
   assert.ok(server.includes("new URL(origin).host === req.get('host')"));
   assert.ok(server.includes("if (origin && !sameOrigin && !explicitlyAllowed)"));
   assert.ok(server.includes("app.post('/auth/logout'"));
+});
+
+
+test('YouTube restores page, tab, playlist and queue per browser tab', () => {
+  assert.ok(youtube.includes('duosound.youtube.page.v1'));
+  assert.ok(youtube.includes('duosound.youtube.player-tab.v1'));
+  assert.ok(youtube.includes('duosound.youtube.playback.v1'));
+  assert.ok(youtube.includes('duosound.youtube.playlist-id.v1'));
+  assert.ok(youtube.includes('sessionStorage.setItem(PAGE_STATE_KEY,page)'));
+  assert.ok(youtube.indexOf('id="musicChannelsGrid"') < youtube.indexOf('id="subscriptionsGrid"'));
+  assert.ok(youtube.includes("$(k+'Panel')?.classList.toggle"));
 });

@@ -950,7 +950,7 @@ app.get('/api/leaderboard', async (req, res) => {
 });
 
 // Existing listening statistics endpoint.
-app.post('/plays', requireStatsAuth, async (req, res) => {
+app.post('/plays', requireSession, async (req, res) => {
   const { track, artist, started_at, seconds_played, event_id } = req.body || {};
   const safeTrack = typeof track === 'string' ? track.trim().slice(0, 300) : '';
   const safeArtist = typeof artist === 'string' ? artist.trim().slice(0, 300) : '';
@@ -964,16 +964,21 @@ app.post('/plays', requireStatsAuth, async (req, res) => {
     const counted = seconds >= 30;
     const result = await pool.query(
       `INSERT INTO plays (track, artist, started_at, seconds_played, finished, event_id, google_id)
-       VALUES ($1, $2, $3, $4, false, $5, $6)
+       SELECT $1, $2, $3, $4, false, $5, $6
+       WHERE NOT EXISTS (
+         SELECT 1 FROM plays
+         WHERE google_id = $6 AND track = $1 AND seconds_played >= 30 AND created_at > now() - interval '30 seconds'
+       )
        ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING
        RETURNING id`,
-      [safeTrack, safeArtist, started.toISOString(), counted ? 30 : 0, eventId, req.duoSession?.google_id || null]
+      [safeTrack, safeArtist, started.toISOString(), counted ? 30 : 0, eventId, req.duoSession.google_id]
     );
     res.json({
       ok: true,
       id: result.rows[0]?.id || null,
       duplicate: result.rowCount === 0,
-      counted
+      counted: counted && result.rowCount > 0,
+      throttled: counted && result.rowCount === 0
     });
   } catch (error) {
     console.error('Play statistics write failed:', error.message);
@@ -990,10 +995,9 @@ app.get('/counts', requireStatsAuth, async (req, res) => {
            FROM plays WHERE google_id = $1 GROUP BY track`, [req.duoSession.google_id]
         )
       : await pool.query(
-          `SELECT n.track AS track, COALESCE(m.plays, c.plays, 0) AS plays
+          `SELECT n.track AS track, COALESCE(c.plays, 0) AS plays
            FROM (SELECT track FROM tracks UNION SELECT track FROM plays) n
-           LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 GROUP BY track) c ON c.track = n.track
-           LEFT JOIN manual_counts m ON m.track = n.track`
+           LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 GROUP BY track) c ON c.track = n.track`
         );
     const out = {};
     for (const row of result.rows) out[row.track] = row.plays;
@@ -1020,7 +1024,13 @@ app.post('/tracks', requireStatsAuth, async (req, res) => {
 });
 
 // Ручная правка числа прослушиваний для песни
-app.post('/manual', requireStatsAuth, async (req, res) => {
+app.post('/manual', async (req, res, next) => {
+  const adminKey = process.env.DUOSOUND_ADMIN_KEY;
+  if (!adminKey || req.get('x-duosound-admin-key') !== adminKey) {
+    return res.status(403).json({ error: 'forbidden', message: 'Manual forest edits are disabled for public users.' });
+  }
+  next();
+}, async (req, res) => {
   const { track, plays } = req.body || {};
   if (!track || typeof plays !== 'number' || plays < 0) {
     return res.status(400).json({ error: 'bad input' });
