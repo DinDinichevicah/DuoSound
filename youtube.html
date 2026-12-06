@@ -188,7 +188,7 @@
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          track: session.title, artist: session.channel || 'YouTube',
+          track: session.title + ' — ' + (session.channel || 'YouTube'), artist: session.channel || 'YouTube',
           started_at: new Date(session.startedAt).toISOString(),
           seconds_played: Math.round(session.seconds), finished: Boolean(finished)
         })
