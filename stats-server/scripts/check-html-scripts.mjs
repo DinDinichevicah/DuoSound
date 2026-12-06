@@ -7,12 +7,12 @@ const files = ['app.html', 'youtube.html', 'index.html', 'forest3d.html'];
 let checked = 0;
 for (const file of files) {
   const html = fs.readFileSync(path.join(root, file), 'utf8');
-  const tags = html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi);
+  const tags = html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi);
   let index = 0;
   for (const match of tags) {
     const attrs = match[1] || '';
     const source = match[2] || '';
-    if (/\\bsrc\\s*=/.test(attrs) || /type\\s*=\\s*["']importmap["']/i.test(attrs) || !source.trim()) continue;
+    if (/\bsrc\s*=/.test(attrs) || /type\s*=\s*["']importmap["']/i.test(attrs) || !source.trim()) continue;
     new vm.Script(source, { filename: file + ':inline-script-' + (++index) });
     checked++;
   }
