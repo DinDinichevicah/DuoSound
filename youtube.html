@@ -338,7 +338,7 @@
         timeoutId = setTimeout(() => controller.abort(), 45000);
         const data = await api('/api/jam' + (refresh ? '?refresh=1' : ''), { signal: controller.signal });
         if (requestId !== jamRequestId) return;
-        const blockedContent = /\\b(?:gta|grand theft auto|trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i;
+        const blockedContent = /\b(?:gta|grand theft auto|trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i;
         const items = (Array.isArray(data.items) ? data.items : [])
           .filter(item => !blockedContent.test(String(item.title || '')));
         const seedText = [data.seed?.track, data.seed?.artist].filter(Boolean).join(' ');
