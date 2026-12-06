@@ -120,6 +120,9 @@
         if(data.type==='duosound:track'){
           activeSource=data.source; playbackState='playing'; updateToggle();
           pauseOther(data.source);
+          if(data.source==='youtube' && musicFrame && musicFrame.contentWindow){
+            musicFrame.contentWindow.postMessage({type:'duosound:external-track',source:'youtube',id:String(data.id),title:data.title||'Без названия',artist:data.artist||'YouTube'},location.origin);
+          }
           const track={source:data.source,id:String(data.id),title:data.title||'Без названия',artist:data.artist||'',duration:0,metadata:{}};
           try{
             if(musicCore){
