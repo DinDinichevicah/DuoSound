@@ -589,8 +589,8 @@ app.get('/api/jam', requireSession, async (req, res) => {
       }
     };
 
-    // Primary discovery: search YouTube's Music category using the listener's
-    // strongest artists. One search call per refresh keeps quota predictable.
+    // Primary discovery: search YouTube's Music category using the selected
+    // musical seed. One search call per refresh keeps quota predictable.
     // Search around the randomly selected musical seed, so refreshes can
     // explore different parts of the listener's taste instead of one fixed query.
     const discoveryQuery = seedArtist
