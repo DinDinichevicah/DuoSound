@@ -443,179 +443,220 @@ app.put('/api/preferences', requireSession, async (req, res) => {
 
 
 const jamCache = new Map();
+const JAM_ALGORITHM_VERSION = 3;
 app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
   const cached = jamCache.get(userId);
-  // Normal page visits use the 3-hour cache. An explicit refresh bypasses it,
-  // with a short 60-second guard against accidental quota-heavy button mashing.
-  if (cached && (!forceRefresh && Date.now() - cached.at < 3 * 60 * 60 * 1000)) {
+  // Cache only results produced by the current recommendation model.
+  if (cached && cached.version === JAM_ALGORITHM_VERSION &&
+      !forceRefresh && Date.now() - cached.at < 3 * 60 * 60 * 1000) {
     return res.json({ ...cached.data, cached: true });
   }
-  if (cached && forceRefresh && Date.now() - cached.at < 60 * 1000) {
+  if (cached && cached.version === JAM_ALGORITHM_VERSION &&
+      forceRefresh && Date.now() - cached.at < 60 * 1000) {
     return res.json({ ...cached.data, cached: true, refreshCooldown: true });
   }
+
   try {
     const history = await pool.query(
-      `SELECT track, artist, youtube_video_id, COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
+      \`SELECT track, artist, youtube_video_id,
+              COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
               MAX(started_at) AS last_played
        FROM plays
        WHERE google_id=$1 AND started_at >= now() - interval '180 days'
        GROUP BY track, artist, youtube_video_id
        HAVING COUNT(*) FILTER (WHERE seconds_played >= 30) > 0
        ORDER BY plays DESC, last_played DESC
-       LIMIT 500`,
+       LIMIT 500\`,
       [userId]
     );
-    const seeds = history.rows;
-    if (!seeds.length) {
-      const data = { items: [], seed: null, message: 'Послушай несколько треков в DuoSound — Jam соберёт первую персональную подборку на основе твоей истории.' };
-      jamCache.set(userId, { at: Date.now(), data });
-      return res.json(data);
-    }
-
-    // Prefer the actual song name when a scrobble includes a video prefix
-    // (for example, "game trailer | song title — uploader").
+    const seeds = history.rows || [];
     const songTitle = value => {
-      const parts = String(value || '').split('|');
+      const raw = String(value || '');
+      const parts = raw.split('|');
       return String(parts.length > 1 ? parts[parts.length - 1] : parts[0])
-        .replace(/\s+—\s+.*$/, '').trim();
+        .replace(/\s+—\s+.*$/, '')
+        .replace(/\s+-\s+[^-]+$/, '')
+        .trim();
     };
-    const isNonMusicContent = value => /\b(gta|grand theft auto|trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i.test(String(value || ''));
+    const isBlockedContent = value =>
+      /\b(gta|grand theft auto|gameplay|gaming|walkthrough|let'?s play|trailer|teaser|cinematic|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|игров(ой|ого|ые)|реакци|обзор|мем|шортс/i
+        .test(String(value || ''));
     const musicSeeds = seeds.filter(row => {
       const raw = String(row.track || '');
-      const title = songTitle(raw);
-      // Inspect the complete scrobble, not only the part after "|":
-      // game trailers often put the song title after that separator.
-      return title && !isNonMusicContent(raw);
+      return songTitle(raw).length > 1 && !isBlockedContent(raw);
     });
+
     if (!musicSeeds.length) {
       const data = {
         items: [],
         seed: null,
-        message: 'В истории пока нет подходящих музыкальных треков для Jam. Послушай музыку в DuoSound — игровые ролики и трейлеры не используются как основа.'
+        message: 'Пока не хватает музыкальной истории для Jam. Послушай несколько обычных музыкальных треков в DuoSound — игровые ролики и трейлеры не будут использоваться.'
       };
-      jamCache.set(userId, { at: Date.now(), data });
+      jamCache.set(userId, { at: Date.now(), version: JAM_ALGORITHM_VERSION, data });
       return res.json(data);
     }
-    const profileSeeds = musicSeeds;
-    // Pick the displayed Jam foundation randomly from the listener's top 10
-    // eligible tracks, rather than always anchoring the mix to the #1 scrobble.
-    const topSeeds = profileSeeds.slice(0, 10);
-    const seed = topSeeds[Math.floor(Math.random() * topSeeds.length)];
-    const artist = String(seed.artist || '').trim();
-    const title = songTitle(seed.track);
-    // DuoSound recommendation model: use listening history to rank candidates.
-    const normalizeTasteText = value => String(value || '').toLocaleLowerCase()
+
+    const normalize = value => String(value || '').toLocaleLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zа-яё0-9]+/gi, ' ').trim();
-    const tasteTokens = value => normalizeTasteText(value).split(/\s+/).filter(token => token.length >= 3);
-    const artistProfile = new Map();
-    const trackTermWeights = new Map();
-    const stopWords = new Set(['the','and','feat','with','official','audio','video','music','remix','live','lyrics','песня','музыка','клип']);
-    for (const row of profileSeeds) {
+    const tokens = value => normalize(value).split(/\s+/)
+      .filter(token => token.length >= 3);
+    const stopWords = new Set([
+      'the','and','feat','with','official','audio','video','music','remix','live',
+      'lyrics','visualizer','topic','records','песня','музыка','клип','официальный'
+    ]);
+
+    // Build a weighted taste profile from the whole listening history.
+    const artistWeights = new Map();
+    const termWeights = new Map();
+    const heardVideoIds = new Set();
+    for (const row of musicSeeds) {
       const artistName = String(row.artist || '').trim();
-      const playWeight = Math.max(1, Number(row.plays || 1));
-      if (artistName && !String(row.track || '').includes('|')) {
-        artistProfile.set(artistName, (artistProfile.get(artistName) || 0) + playWeight);
+      const plays = Math.max(1, Number(row.plays || 1));
+      if (row.youtube_video_id) heardVideoIds.add(String(row.youtube_video_id));
+      if (artistName && !String(row.track || '').includes('|') && !isBlockedContent(artistName)) {
+        artistWeights.set(artistName, (artistWeights.get(artistName) || 0) + plays);
       }
-      const artistTokens = new Set(tasteTokens(artistName));
-      for (const token of tasteTokens(songTitle(row.track))) {
+      const artistTokens = new Set(tokens(artistName));
+      for (const token of tokens(songTitle(row.track))) {
         if (artistTokens.has(token) || stopWords.has(token)) continue;
-        trackTermWeights.set(token, (trackTermWeights.get(token) || 0) + playWeight);
+        termWeights.set(token, (termWeights.get(token) || 0) + plays);
       }
     }
-    const historyArtists = [...artistProfile.keys()];
-    const scoreCandidate = (videoTitle, channel, source, publishedAt, sourceWeight) => {
-      const titleText = normalizeTasteText(videoTitle);
-      const channelText = normalizeTasteText(channel);
-      const candidateTokens = new Set(tasteTokens(titleText + ' ' + channelText));
-      let score = sourceWeight + (source === 'subscription' ? 2 : 0);
-      for (const [name, plays] of artistProfile) {
-        const normalizedArtist = normalizeTasteText(name);
-        if (!normalizedArtist || normalizedArtist.length < 3) continue;
-        const artistTokens = tasteTokens(name);
-        const strength = Math.min(10, 3 + Math.log2(plays + 1) * 1.5);
-        if (titleText.includes(normalizedArtist)) score += strength * 1.8;
-        else if (channelText.includes(normalizedArtist)) score += strength * 1.5;
+
+    const rankedArtists = [...artistWeights.entries()]
+      .sort((a, b) => b[1] - a[1]);
+    const topSeeds = musicSeeds.slice(0, Math.min(10, musicSeeds.length));
+    const seed = topSeeds[Math.floor(Math.random() * topSeeds.length)];
+    const seedArtist = String(seed.artist || '').trim();
+    const seedTrack = songTitle(seed.track);
+
+    const scoreCandidate = (videoTitle, channel, source, publishedAt) => {
+      const titleText = normalize(videoTitle);
+      const channelText = normalize(channel);
+      const candidateTokens = new Set(tokens(titleText + ' ' + channelText));
+      let score = source === 'discovery' ? 8 : source === 'subscription' ? 4 : 2;
+
+      for (const [artistName, plays] of rankedArtists) {
+        const artistText = normalize(artistName);
+        if (!artistText || artistText.length < 3) continue;
+        const artistTokens = tokens(artistName);
+        const strength = Math.min(14, 4 + Math.log2(plays + 1) * 2);
+        if (titleText.includes(artistText)) score += strength * 2.2;
+        else if (channelText.includes(artistText)) score += strength * 1.5;
         else if (artistTokens.length) {
           const overlap = artistTokens.filter(token => candidateTokens.has(token)).length / artistTokens.length;
-          if (overlap >= 0.5) score += strength * overlap * 0.7;
+          if (overlap >= 0.5) score += strength * overlap * 0.8;
         }
       }
-      for (const [token, plays] of trackTermWeights) {
-        if (candidateTokens.has(token)) score += Math.min(5, 1 + Math.log2(plays + 1));
+
+      for (const [token, plays] of termWeights) {
+        if (candidateTokens.has(token)) score += Math.min(7, 1 + Math.log2(plays + 1) * 1.2);
       }
+      if (seedArtist && titleText.includes(normalize(seedArtist))) score += 5;
+      if (seedTrack && titleText.includes(normalize(seedTrack))) score += 2;
+
+      if (/\b(official audio|official music video|lyrics|lyric video|visualizer|topic)\b/i.test(videoTitle)) score += 1.5;
       const published = Date.parse(publishedAt || '');
       if (Number.isFinite(published)) {
         const ageDays = Math.max(0, (Date.now() - published) / 86400000);
-        score += Math.max(0, 3 - ageDays / 30);
+        score += Math.max(0, 2 - ageDays / 60);
       }
-      return score + Math.random() * 1.5;
+      return score;
     };
+
     const youtube = authenticatedYoutube(req.duoSession);
     const candidates = new Map();
-    const addItems = (items, source, weight = 0) => {
+    const addItems = (items, source) => {
       for (const item of items || []) {
-        const id = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
+        const id = item.id?.videoId || item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
         if (!id || candidates.has(id)) continue;
         const snippet = item.snippet || {};
+        const videoTitle = String(snippet.title || '').trim();
         const channel = snippet.videoOwnerChannelTitle || snippet.channelTitle || '';
-        const videoTitle = snippet.title || '';
-        if (!videoTitle || /deleted video|private video|удалённое видео/i.test(videoTitle) || isNonMusicContent(videoTitle)) continue;
+        if (!videoTitle || isBlockedContent(videoTitle) ||
+            /deleted video|private video|удалённое видео/i.test(videoTitle)) continue;
         candidates.set(id, {
           id,
           title: videoTitle,
           channel,
-          thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
-          score: scoreCandidate(videoTitle, channel, source, snippet.publishedAt || '', weight),
+          thumbnail: snippet.thumbnails?.high?.url ||
+            snippet.thumbnails?.medium?.url ||
+            snippet.thumbnails?.default?.url || '',
+          score: scoreCandidate(videoTitle, channel, source, snippet.publishedAt || ''),
           source,
           publishedAt: snippet.publishedAt || ''
         });
       }
     };
 
-    // Build Jam from uploads of channels the user already follows.
-    // These endpoints cost 1 quota unit each; the expensive search.list endpoint is never called.
-    const subscriptions = await youtube.subscriptions.list({
-      part: 'snippet', mine: true, maxResults: 50
-    });
+    // Primary discovery: search YouTube's Music category using the listener's
+    // strongest artists. One search call per refresh keeps quota predictable.
+    const discoveryNames = rankedArtists.slice(0, 3).map(([name]) => name);
+    const discoveryQuery = discoveryNames.length
+      ? discoveryNames.map(name => '"' + name.replace(/"/g, '') + '"').join(' OR ') + ' music'
+      : seedTrack + ' official audio';
+    try {
+      const discovered = await youtube.search.list({
+        part: 'snippet',
+        type: 'video',
+        videoCategoryId: '10',
+        order: 'relevance',
+        maxResults: 50,
+        q: discoveryQuery
+      });
+      addItems(discovered.data.items, 'discovery');
+    } catch (searchError) {
+      // Still allow the subscription/playlist sources to work if search quota
+      // is temporarily unavailable.
+      console.warn('Jam discovery search failed:', searchError.message);
+    }
+
+    // Secondary discovery: followed channels plus channels explicitly marked
+    // as music channels in DuoSound preferences.
+    const [subscriptions, preferenceResult] = await Promise.all([
+      youtube.subscriptions.list({ part: 'snippet', mine: true, maxResults: 50 }),
+      pool.query('SELECT music_channels FROM account_preferences WHERE google_id = $1', [userId])
+    ]);
     const subscribed = (subscriptions.data.items || [])
       .map(item => ({
         id: item.snippet?.resourceId?.channelId,
         title: item.snippet?.title || ''
       }))
       .filter(item => item.id);
-    let channelRows = [];
-    if (subscribed.length) {
-      const channels = await youtube.channels.list({
-        part: 'contentDetails,snippet',
-        id: subscribed.map(item => item.id).slice(0, 50).join(','),
-        maxResults: 50
-      });
-      channelRows = channels.data.items || [];
-    }
-    const channelById = new Map(subscribed.map(item => [item.id, item]));
-    const uploads = channelRows.map(channel => ({
-      id: channel.contentDetails?.relatedPlaylists?.uploads,
-      channelId: channel.id,
-      title: channel.snippet?.title || channelById.get(channel.id)?.title || ''
-    })).filter(item => item.id);
-    const seedTerms = historyArtists.slice(0, 8).map(value => value.toLocaleLowerCase());
-    uploads.sort((a, b) => {
-      const score = value => seedTerms.reduce((sum, term) => sum + (term && value.title.toLocaleLowerCase().includes(term) ? 1 : 0), 0);
-      return score(b) - score(a);
-    });
-    for (const channel of uploads.slice(0, 4)) {
-      const response = await youtube.playlistItems.list({
-        part: 'snippet,contentDetails',
-        playlistId: channel.id,
-        maxResults: 50
-      });
-      addItems(response.data.items, 'subscription', 4);
+    const configuredChannels = Array.isArray(preferenceResult.rows[0]?.music_channels)
+      ? preferenceResult.rows[0].music_channels : [];
+    const channelMap = new Map(subscribed.map(item => [item.id, item]));
+    for (const id of configuredChannels) {
+      if (!channelMap.has(id)) channelMap.set(id, { id, title: '' });
     }
 
-    // Also sample the user's own playlists for adjacent artists and tracks.
+    const channelIds = [...channelMap.keys()].slice(0, 50);
+    if (channelIds.length) {
+      const channelResponse = await youtube.channels.list({
+        part: 'contentDetails,snippet',
+        id: channelIds.join(','),
+        maxResults: 50
+      });
+      const uploads = (channelResponse.data.items || [])
+        .map(channel => ({
+          id: channel.contentDetails?.relatedPlaylists?.uploads,
+          title: channel.snippet?.title || channelMap.get(channel.id)?.title || ''
+        }))
+        .filter(channel => channel.id);
+      for (const channel of uploads.slice(0, 5)) {
+        const response = await youtube.playlistItems.list({
+          part: 'snippet,contentDetails',
+          playlistId: channel.id,
+          maxResults: 50
+        });
+        addItems(response.data.items, 'subscription');
+      }
+    }
+
+    // User playlists are supporting sources, not the recommendation engine.
     const playlists = await youtube.playlists.list({
       part: 'snippet,contentDetails',
       mine: true,
@@ -624,19 +665,17 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const ownPlaylists = (playlists.data.items || [])
       .filter(item => Number(item.contentDetails?.itemCount || 0) > 0)
       .sort((a, b) => Number(b.contentDetails?.itemCount || 0) - Number(a.contentDetails?.itemCount || 0))
-      .slice(0, 2);
+      .slice(0, 3);
     for (const playlist of ownPlaylists) {
       const response = await youtube.playlistItems.list({
         part: 'snippet,contentDetails',
         playlistId: playlist.id,
         maxResults: 50
       });
-      addItems(response.data.items, 'playlist', 2);
+      addItems(response.data.items, 'playlist');
     }
 
-    // YouTube Data API does not expose an isShorts flag. Filter using the
-    // maximum Shorts duration (3 minutes) and the common explicit title tags.
-    // Fetch video metadata in batches; videos.list costs only 1 quota unit per batch.
+    // Duration is the reliable API-side Shorts signal available to us.
     const candidateIds = [...candidates.keys()];
     const videoDetails = new Map();
     for (let index = 0; index < candidateIds.length; index += 50) {
@@ -649,37 +688,53 @@ app.get('/api/jam', requireSession, async (req, res) => {
         videoDetails.set(video.id, video.contentDetails?.duration || '');
       }
     }
-    const parseDurationSeconds = (duration) => {
+    const parseDuration = duration => {
       const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration || '');
       if (!match) return 0;
-      return Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0);
+      return Number(match[1] || 0) * 3600 +
+        Number(match[2] || 0) * 60 + Number(match[3] || 0);
     };
     for (const [id, candidate] of candidates) {
-      const duration = parseDurationSeconds(videoDetails.get(id));
-      const taggedShort = /#shorts|\bshorts\b|#шортс|\bшортс\b/i.test(candidate.title);
-      // Shorts can be up to 3 minutes. Missing metadata is excluded safely.
-      if (!duration || duration <= 180 || taggedShort) candidates.delete(id);
+      const seconds = parseDuration(videoDetails.get(id));
+      if (!seconds || seconds <= 180 ||
+          /#shorts|\bshorts\b|#шортс|\bшортс\b/i.test(candidate.title)) {
+        candidates.delete(id);
+      }
     }
 
+    // Avoid returning a wall of near-identical uploads from one artist/channel.
     const ranked = [...candidates.values()]
-      .sort((a, b) => b.score - a.score || String(b.publishedAt).localeCompare(String(a.publishedAt)));
-    // Strict channel diversity: never relax the cap just to fill the list.
+      .sort((a, b) => b.score - a.score ||
+        String(b.publishedAt).localeCompare(String(a.publishedAt)));
     const selected = [];
     const channelCounts = new Map();
+    const artistCounts = new Map();
     for (const item of ranked) {
-      const channelKey = item.channel || item.id;
+      const channelKey = normalize(item.channel) || item.id;
       if ((channelCounts.get(channelKey) || 0) >= 2) continue;
+      const titleTokens = tokens(item.title);
+      const matchedArtist = rankedArtists
+        .map(([name]) => name)
+        .find(name => normalize(item.title + ' ' + item.channel).includes(normalize(name)));
+      const artistKey = matchedArtist ? normalize(matchedArtist) : '';
+      if (artistKey && (artistCounts.get(artistKey) || 0) >= 4) continue;
+
+      // Do not let a single familiar channel dominate the entire mix.
       selected.push(item);
-      channelCounts.set(channelKey, (channelCounts.get(channelKey) || 0) + 1);      if (selected.length >= 18) break;
+      channelCounts.set(channelKey, (channelCounts.get(channelKey) || 0) + 1);
+      if (artistKey) artistCounts.set(artistKey, (artistCounts.get(artistKey) || 0) + 1);
+      if (selected.length >= 18) break;
     }
+
     const items = selected.map(({ score, source, publishedAt, ...item }) => item);
     const data = {
       items,
-      seed: { track: title || seed.track, artist, plays: Number(seed.plays || 0) },
+      seed: { track: seedTrack || seed.track, artist: seedArtist, plays: Number(seed.plays || 0) },
       message: items.length
-        ? ''        : 'Пока нет новых видео в твоих подписках и плейлистах. Добавь музыкальные каналы в подписки или послушай ещё несколько треков.'
+        ? ''
+        : 'Пока не удалось найти подходящую музыку по истории и музыкальным каналам. Добавь любимых исполнителей или музыкальные каналы в подписки DuoSound.'
     };
-    jamCache.set(userId, { at: Date.now(), data });
+    jamCache.set(userId, { at: Date.now(), version: JAM_ALGORITHM_VERSION, data });
     if (jamCache.size > 500) jamCache.delete(jamCache.keys().next().value);
     res.json(data);
   } catch (error) {
@@ -688,7 +743,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
     res.status(result.status).json({
       error: 'jam_unavailable',
       message: quotaMessage
-        ? 'YouTube временно ограничил запросы к API. Jam использует подписки и плейлисты вместо поиска; попробуй позже, когда квота восстановится.'
+        ? 'YouTube временно ограничил запросы к API. Попробуй обновить Jam позже, когда квота восстановится.'
         : 'Не удалось собрать Jam: ' + result.message
     });
   }
