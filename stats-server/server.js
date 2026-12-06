@@ -247,8 +247,7 @@ async function init() {
     )
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
-  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');
-  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
@@ -497,8 +496,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
         if (!videoTitle || /deleted video|private video|удалённое видео/i.test(videoTitle)) continue;
         const haystack = (videoTitle + ' ' + channel).toLocaleLowerCase();
         const matchedArtists = historyArtists.filter(name => name.length > 2 && haystack.includes(name.toLocaleLowerCase())).length;
-        candidates.set(id, {
-          id,
+        candidates.set(id, {          id,
           title: videoTitle,
           channel,
           thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
@@ -566,6 +564,33 @@ app.get('/api/jam', requireSession, async (req, res) => {
         maxResults: 25
       });
       addItems(response.data.items, 'playlist', 2);
+    }
+
+    // YouTube Data API does not expose an isShorts flag. Filter using the
+    // maximum Shorts duration (3 minutes) and the common explicit title tags.
+    // Fetch video metadata in batches; videos.list costs only 1 quota unit per batch.
+    const candidateIds = [...candidates.keys()];
+    const videoDetails = new Map();
+    for (let index = 0; index < candidateIds.length; index += 50) {
+      const response = await youtube.videos.list({
+        part: 'contentDetails',
+        id: candidateIds.slice(index, index + 50).join(','),
+        maxResults: 50
+      });
+      for (const video of response.data.items || []) {
+        videoDetails.set(video.id, video.contentDetails?.duration || '');
+      }
+    }
+    const parseDurationSeconds = (duration) => {
+      const match = /^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?$/.exec(duration || '');
+      if (!match) return 0;
+      return Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0);
+    };
+    for (const [id, candidate] of candidates) {
+      const duration = parseDurationSeconds(videoDetails.get(id));
+      const taggedShort = /#shorts|\\bshorts\\b|#шортс|\\bшортс\\b/i.test(candidate.title);
+      // Shorts can be up to 3 minutes. Missing metadata is excluded safely.
+      if (!duration || duration <= 180 || taggedShort) candidates.delete(id);
     }
 
     const items = [...candidates.values()]
@@ -747,8 +772,7 @@ app.post('/api/videos/:videoId/like', requireSession, async (req, res) => {
     const message = result.status === 403
       ? 'Чтобы ставить лайки, переподключи Google и разреши доступ к YouTube.'
       : result.status === 401 ? 'Сессия YouTube истекла. Войди через Google ещё раз.' : 'Не удалось поставить лайк. Попробуй позже.';
-    res.status(result.status).json({ error: 'video_like_failed', message });
-  }
+    res.status(result.status).json({ error: 'video_like_failed', message });  }
 });
 
 app.get('/api/subscriptions', requireSession, async (req, res) => {
@@ -997,8 +1021,7 @@ app.post('/api/users/:username/block', requireSession, async (req, res) => {
     await pool.query('DELETE FROM friendships WHERE user_low=LEAST($1,$2) AND user_high=GREATEST($1,$2)', [req.duoSession.google_id,id]);
     await pool.query("UPDATE friend_requests SET status='declined',updated_at=now() WHERE status='pending' AND ((requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1))", [req.duoSession.google_id,id]);
     res.json({ ok: true });
-  } catch (error) { console.error('User block failed:', error.message); res.status(500).json({ error: 'block_failed' }); }
-});
+  } catch (error) { console.error('User block failed:', error.message); res.status(500).json({ error: 'block_failed' }); }});
 
 app.get('/api/friends/:username/forest', requireSession, async (req, res) => {
   try {
