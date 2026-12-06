@@ -8,6 +8,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = JSON.parse(await readFile(path.join(root, 'fixtures/songs300.json'), 'utf8'));
 const source = await readFile(path.resolve(root, '../forest3d.html'), 'utf8');
 const deployed = await readFile(path.join(root, 'public/forest3d.html'), 'utf8');
+const youtube = await readFile(path.resolve(root, '../youtube.html'), 'utf8');
+const indexPage = await readFile(path.resolve(root, '../index.html'), 'utf8');
+const appShell = await readFile(path.resolve(root, '../app.html'), 'utf8');
+const server = await readFile(path.join(root, 'server.js'), 'utf8');
 
 test('fixture contains 300 unique tracks with valid plays and moods', () => {
   assert.equal(fixture.length, 300);
@@ -32,9 +36,20 @@ test('forest preserves the core growth contract and uses local Three.js', () => 
     'const HEIGHT_PER_PLAY = 0.045',
     'const SMALL_FROM = 30',
     "d.type === 'bulk'",
-    "d.type === 'upsert'"
+    "d.type === 'upsert'",
+    "d.type === 'now-playing'"
   ]) assert.ok(source.includes(marker), `Missing contract marker: ${marker}`);
   assert.ok(source.includes('/vendor/three/build/three.module.js'));
   assert.ok(source.includes('/vendor/three/examples/jsm/'));
   assert.ok(!source.includes('cdn.jsdelivr.net/npm/three@'));
+});
+
+test('YouTube playback creates and highlights the matching forest tree', () => {
+  assert.ok(youtube.includes("track: session.title + ' — ' + (session.channel || 'YouTube')"));
+  assert.ok(appShell.includes("data.type==='duosound:track'||data.type==='duosound:state'"));
+  assert.ok(indexPage.includes("e.data.source === 'youtube' && e.data.artist"));
+  assert.ok(indexPage.includes("type: 'now-playing'"));
+  assert.ok(source.includes("d.type === 'now-playing'"));
+  assert.ok(server.includes("SELECT track FROM tracks UNION SELECT track FROM plays"));
+  assert.ok(server.includes("WHERE seconds_played >= 30 OR finished"));
 });
