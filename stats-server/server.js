@@ -481,12 +481,24 @@ app.get('/api/jam', requireSession, async (req, res) => {
       return String(parts.length > 1 ? parts[parts.length - 1] : parts[0])
         .replace(/\s+—\s+.*$/, '').trim();
     };
+    const isNonMusicContent = value => /\b(gta|grand theft auto|trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i.test(String(value || ''));
     const musicSeeds = seeds.filter(row => {
       const raw = String(row.track || '');
       const title = songTitle(raw);
-      return title && !/\b(trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i.test(title);
+      // Inspect the complete scrobble, not only the part after "|":
+      // game trailers often put the song title after that separator.
+      return title && !isNonMusicContent(raw);
     });
-    const profileSeeds = musicSeeds.length ? musicSeeds : seeds;
+    if (!musicSeeds.length) {
+      const data = {
+        items: [],
+        seed: null,
+        message: 'В истории пока нет подходящих музыкальных треков для Jam. Послушай музыку в DuoSound — игровые ролики и трейлеры не используются как основа.'
+      };
+      jamCache.set(userId, { at: Date.now(), data });
+      return res.json(data);
+    }
+    const profileSeeds = musicSeeds;
     // Pick the displayed Jam foundation randomly from the listener's top 10
     // eligible tracks, rather than always anchoring the mix to the #1 scrobble.
     const topSeeds = profileSeeds.slice(0, 10);
@@ -550,7 +562,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
         const snippet = item.snippet || {};
         const channel = snippet.videoOwnerChannelTitle || snippet.channelTitle || '';
         const videoTitle = snippet.title || '';
-        if (!videoTitle || /deleted video|private video|удалённое видео/i.test(videoTitle)) continue;
+        if (!videoTitle || /deleted video|private video|удалённое видео/i.test(videoTitle) || isNonMusicContent(videoTitle)) continue;
         candidates.set(id, {
           id,
           title: videoTitle,
@@ -594,7 +606,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const score = value => seedTerms.reduce((sum, term) => sum + (term && value.title.toLocaleLowerCase().includes(term) ? 1 : 0), 0);
       return score(b) - score(a);
     });
-    for (const channel of uploads.slice(0, 6)) {
+    for (const channel of uploads.slice(0, 4)) {
       const response = await youtube.playlistItems.list({
         part: 'snippet,contentDetails',
         playlistId: channel.id,
@@ -612,7 +624,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const ownPlaylists = (playlists.data.items || [])
       .filter(item => Number(item.contentDetails?.itemCount || 0) > 0)
       .sort((a, b) => Number(b.contentDetails?.itemCount || 0) - Number(a.contentDetails?.itemCount || 0))
-      .slice(0, 3);
+      .slice(0, 2);
     for (const playlist of ownPlaylists) {
       const response = await youtube.playlistItems.list({
         part: 'snippet,contentDetails',
