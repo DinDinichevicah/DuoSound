@@ -1,40 +1,48 @@
-# DuoSound unified architecture
+# DuoSound architecture
 
-## Product decision
-DuoSound is one application with one navigation shell, one persistent playback surface, and three first-class areas: Music, YouTube, and Forest.
+## Product structure
 
-## Current implementation baseline (main)
-- `index.html` owns local-file playback, listening statistics, and the Forest 3D iframe bridge.
-- `youtube.html` is a separate page with YouTube search/account/library and its own embedded player.
-- `forest3d.html` owns the Three.js scene and currently receives `bulk` / `upsert` messages from the main page.
-- `stats-server/server.js` serves the website and authenticated YouTube Data API routes from one origin.
+DuoSound is served from one Node/Express origin and uses one unified application shell.
 
-## Target structure
-- `index.html`: application shell, sidebar navigation, content outlet, persistent player.
-- `music-core.js`: source-agnostic track model, queue, playback state, event bus, and adapter registry.
-- Local adapter: wraps HTMLAudioElement and object URLs for user-selected local files.
-- YouTube adapter: wraps the official YouTube IFrame Player API; never downloads or extracts YouTube audio.
-- YouTube views: search, popular discovery, account, playlists, playlist items, subscriptions, and embedded playback.
-- Forest view: keep `forest3d.html` and its Three.js implementation intact; host it as a first-class app section and feed it normalized music events.
+- `app.html` owns navigation, the persistent playback bar, and account status.
+- `youtube.html` owns YouTube discovery, Google account library access, and the official YouTube IFrame player.
+- `index.html` owns local-file playback, listening statistics, and the bridge to the 3D forest.
+- `forest3d.html` owns the Three.js forest scene and receives `bulk`, `upsert`, and `now-playing` messages.
+- `music-core.js` provides the shared source-neutral track and playback event contract.
+- `stats-server/server.js` serves the website, OAuth, YouTube Data API routes, and PostgreSQL-backed persistence.
 
-## Shared track contract
+The root `Dockerfile` copies the root frontend files into `stats-server/public`. The checked-in `stats-server/public/index.html` and `stats-server/public/forest3d.html` copies must remain synchronized with their root sources.
+
+## Authentication
+
+Google OAuth is initiated as a top-level navigation, never inside the YouTube iframe. The server stores encrypted OAuth tokens in PostgreSQL and issues the `duosound_session` HTTP-only cookie. Account preferences are keyed by Google account ID.
+
+The unified shell displays whether a Google account is signed in and provides login/logout controls.
+
+## Persistence contract
+
+- Google account preferences (`region`, `music_channels`) are stored in `account_preferences`.
+- Listening events, registered track names, and manual play-count overrides are stored in PostgreSQL.
+- YouTube and local listening writes are queued in browser local storage and retried after transient failures.
+- Listening events carry an idempotency key so retrying a request cannot count the same event twice.
+- Manual forest growth is written once when the user releases the tree, not on every animation tick.
+- PostgreSQL is mandatory. The server refuses to start without `DATABASE_URL`; `/health` checks database connectivity.
+
+## Playback and forest contract
+
 A track has `id`, `source` (`local` or `youtube`), `title`, `artist`, optional `album`, `artwork`, `duration`, `url`, and source-specific `metadata`.
 
-## Shared playback events
-`trackchange`, `play`, `pause`, `progress`, `ended`, `queuechange`, and `adapterchange`.
+The forest receives the normalized song identity, listening count, mood, and active playback focus. One tree represents one track; its branches represent counted listens. YouTube playback stays in the official embedded player; DuoSound does not extract or proxy YouTube audio.
 
-## Forest integration contract
-The Forest consumes source-neutral events only. Both local and YouTube tracks produce the same track-start, progress, pause, and end events. Forest growth/statistics should be keyed by a stable track identity rather than display title alone. Existing tree generation, geometry, layout, and interaction code must not be rewritten as part of the shell integration.
+## Known persistence boundaries
 
-## Delivery sequence
-1. Establish the shared core contract (this branch).
-2. Build the unified navigation shell and embed the existing YouTube view without a full-page navigation.
-3. Move local and YouTube playback behind source adapters and a shared queue.
-4. Connect normalized play/progress/end events to Forest while preserving the existing scene.
-5. Add capabilities incrementally and verify OAuth, quota handling, mobile layout, and deployment.
+- Browser-selected local audio files are not uploaded to the server. Their filenames and listening events can be recorded, but the user must select the files again after a browser reload.
+- Browser-only presentation preferences such as camera/zoom and some legacy layout values remain local to the browser.
+- Listening statistics are currently shared by the single deployed DuoSound database, while YouTube account preferences are account-scoped.
 
-## Constraints
-- Keep the existing `main` branch deployable; changes land through a pull request.
-- Do not modify Render settings or production secrets as part of frontend work.
-- YouTube playback remains within the official embedded player and applicable YouTube API terms.
-- Do not claim features are integrated until both adapters and Forest event handling are wired and tested.
+## Deployment invariants
+
+- One Render Docker Web Service serves both frontend and API on the same origin.
+- `DATABASE_URL`, Google OAuth credentials, and `TOKEN_ENCRYPTION_KEY` are required for persistent Google account functionality.
+- Keep secrets out of the repository.
+- Run the Forest QA workflow for changes to the forest, server, or deployment files.
