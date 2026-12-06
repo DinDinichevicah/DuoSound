@@ -4,11 +4,18 @@
   "private": true,
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "vendor:three": "node scripts/copy-three.mjs",
+    "shots": "node scripts/forest-shots.mjs",
+    "test:forest": "node --test test/forest-tooling.test.mjs"
   },
   "dependencies": {
     "express": "^4.19.2",
     "googleapis": "^144.0.0",
-    "pg": "^8.11.5"
+    "pg": "^8.11.5",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "playwright": "1.55.0"
   }
 }
