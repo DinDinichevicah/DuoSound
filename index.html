@@ -856,6 +856,14 @@
     window.addEventListener('message', (event) => {
       if (event.origin !== location.origin || !event.data) return;
       if (event.data.type === 'duosound:pause' && event.data.source !== 'local') player.pause();
+      if (event.data.type === 'duosound:command') {
+        const action = event.data.action;
+        if (action === 'toggle') { if (player.paused) player.play().catch(() => {}); else player.pause(); }
+        if (action === 'pause') player.pause();
+        if (action === 'play') player.play().catch(() => {});
+        if (action === 'next' && current + 1 < files.length) play(current + 1);
+        if (action === 'previous' && current > 0) play(current - 1);
+      }
     });
     player.addEventListener('ended', () => {
       finishCurrent(true);
