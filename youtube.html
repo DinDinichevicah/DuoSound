@@ -146,7 +146,7 @@
       if (button.dataset.page === 'subscriptions') loadSubscriptions();
       if (button.dataset.page === 'player') $('playerUrl').focus();
     }));
-    $('loginBtn').addEventListener('click', () => { window.location.href = API + '/auth/google'; });
+    $('loginBtn').addEventListener('click', () => { window.top.location.href = API + '/auth/google'; });
     async function loadAccount() {
       try {
         const account = await api('/api/account');
@@ -158,7 +158,7 @@
         });
       } catch (_) {
         $('accountArea').innerHTML = '<button class="primary" id="loginBtn">Войти через Google</button>';
-        $('loginBtn').addEventListener('click', () => { window.location.href = API + '/auth/google'; });
+        $('loginBtn').addEventListener('click', () => { window.top.location.href = API + '/auth/google'; });
       }
     }
     function escapeHtml(value) { return String(value || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -181,29 +181,68 @@
     let youtubeSession = null;
     let youtubeTimer = null;
     let youtubeApiTimeout = null;
+    const YOUTUBE_OUTBOX_KEY = 'duosound.youtube.play-outbox.v1';
+    let youtubeOutboxBusy = false;
+    function readYoutubeOutbox(){
+      try{
+        const value=JSON.parse(localStorage.getItem(YOUTUBE_OUTBOX_KEY)||'[]');
+        return Array.isArray(value)?value:[];
+      }catch(_){return [];}
+    }
+    function writeYoutubeOutbox(items){
+      try{localStorage.setItem(YOUTUBE_OUTBOX_KEY,JSON.stringify(items.slice(-100)));}catch(_){}
+    }
+    async function flushYoutubeOutbox(){
+      if(youtubeOutboxBusy) return;
+      youtubeOutboxBusy=true;
+      try{
+        const queue=readYoutubeOutbox();
+        while(queue.length){
+          const item=queue[0];
+          const response=await fetch(API+'/plays',{
+            method:'POST',credentials:'include',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify(item)
+          });
+          const payload=await response.json().catch(()=>({}));
+          if(!response.ok){
+            if(youtubeSession&&youtubeSession.eventId===item.event_id) youtubeSession.reporting=false;
+            status('Прослушивание пока не сохранено ('+(payload.message||payload.error||('HTTP '+response.status))+'). Запись оставлена в очереди; повторю позже.');
+            break;
+          }
+          queue.shift();
+          writeYoutubeOutbox(queue);
+          if(youtubeSession&&youtubeSession.eventId===item.event_id){
+            youtubeSession.reported=true;
+            youtubeSession.reporting=false;
+          }
+          window.parent.postMessage({type:'duosound:stats-updated',source:'youtube'},location.origin);
+          status('Прослушивание сохранено: '+item.track+' · '+item.seconds_played+' сек.');
+        }
+      }catch(error){
+        if(youtubeSession) youtubeSession.reporting=false;
+        status('Нет связи с сервером статистики. Запись сохранена в очереди: '+error.message);
+      }finally{youtubeOutboxBusy=false;}
+    }
     function submitYoutubeSession(session, finished = false) {
       if (!session || session.reported || session.reporting) return;
       if (session.seconds < 30 && !finished) return;
-      session.reporting = true;
-      fetch(API + '/plays', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          track: session.title + ' — ' + (session.channel || 'YouTube'), artist: session.channel || 'YouTube',
-          started_at: new Date(session.startedAt).toISOString(),
-          seconds_played: Math.round(session.seconds), finished: Boolean(finished)
-        })
-      }).then(async response => {
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.message || payload.error || ('HTTP ' + response.status));
-        session.reported = true;
-        window.parent.postMessage({ type: 'duosound:stats-updated', source: 'youtube' }, location.origin);
-        status('Прослушивание сохранено: ' + session.title + ' · ' + Math.round(session.seconds) + ' сек.');
-      }).catch(error => {
-        session.reporting = false;
-        status('Не удалось сохранить YouTube-прослушивание: ' + error.message + '. Повторю попытку автоматически.');
-      });
+      const eventId=session.eventId||(session.eventId=(window.crypto&&crypto.randomUUID?crypto.randomUUID():'yt-'+Date.now()+'-'+Math.random().toString(36).slice(2)));
+      const item={
+        event_id:eventId,
+        track:session.title+' — '+(session.channel||'YouTube'),
+        artist:session.channel||'YouTube',
+        started_at:new Date(session.startedAt).toISOString(),
+        seconds_played:Math.round(session.seconds),
+        finished:Boolean(finished)
+      };
+      const queue=readYoutubeOutbox();
+      if(!queue.some(entry=>entry.event_id===eventId)){queue.push(item);writeYoutubeOutbox(queue);}
+      session.reporting=true;
+      flushYoutubeOutbox();
     }
+    window.addEventListener('online',flushYoutubeOutbox);
+    flushYoutubeOutbox();
     function finishYoutubeSession(finished = false) {
       if (!youtubeSession) return;
       const session = youtubeSession;
