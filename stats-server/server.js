@@ -139,15 +139,51 @@ async function requireStatsAuth(req, res, next) {
   }
 }
 
+async function ensureGoogleIdentity(session) {
+  if (session.google_id) return session.google_id;
+
+  // Sessions created before account-level preferences was introduced may not
+  // have google_id yet. Recover it from the already-authorized Google token.
+  const auth = oauthClient();
+  const currentTokens = decryptTokens(session.tokens);
+  auth.setCredentials(currentTokens);
+  auth.on('tokens', async (tokens) => {
+    try {
+      const updated = { ...currentTokens, ...tokens };
+      await pool.query(
+        'UPDATE user_sessions SET tokens = $1 WHERE session_id = $2',
+        [encryptTokens(updated), session.session_id]
+      );
+    } catch (error) {
+      console.error('Legacy session token refresh save failed:', error.message);
+    }
+  });
+
+  const profile = await google.oauth2({ auth, version: 'v2' }).userinfo.get();
+  const googleId = String(profile.data.id || '');
+  if (!googleId) throw new Error('Google did not return an account ID');
+
+  await pool.query(
+    'UPDATE user_sessions SET google_id = $1 WHERE session_id = $2',
+    [googleId, session.session_id]
+  );
+  session.google_id = googleId;
+  return googleId;
+}
+
 async function requireSession(req, res, next) {
   try {
     const session = await currentSession(req);
     if (!session) return res.status(401).json({ error: 'not_signed_in' });
+    await ensureGoogleIdentity(session);
     req.duoSession = session;
     next();
   } catch (error) {
-    console.error('Session lookup failed:', error.message);
-    res.status(500).json({ error: 'session_lookup_failed' });
+    console.error('Session lookup/identity recovery failed:', error.message);
+    res.status(401).json({
+      error: 'account_identity_unavailable',
+      message: 'Не удалось подтвердить Google-аккаунт. Выйди и войди через Google ещё раз.',
+    });
   }
 }
 
