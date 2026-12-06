@@ -208,6 +208,7 @@
           if(!response.ok){
             if(youtubeSession&&youtubeSession.eventId===item.event_id) youtubeSession.reporting=false;
             status('Прослушивание пока не сохранено ('+(payload.message||payload.error||('HTTP '+response.status))+'). Запись оставлена в очереди; повторю позже.');
+            setTimeout(flushYoutubeOutbox, 10000);
             break;
           }
           queue.shift();
@@ -222,6 +223,7 @@
       }catch(error){
         if(youtubeSession) youtubeSession.reporting=false;
         status('Нет связи с сервером статистики. Запись сохранена в очереди: '+error.message);
+        setTimeout(flushYoutubeOutbox, 10000);
       }finally{youtubeOutboxBusy=false;}
     }
     function submitYoutubeSession(session, finished = false) {
