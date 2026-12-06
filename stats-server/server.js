@@ -248,6 +248,8 @@ async function init() {
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');
+  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
@@ -446,6 +448,68 @@ app.put('/api/preferences', requireSession, async (req, res) => {
   } catch (error) {
     console.error('Preferences write failed:', error.message);
     res.status(500).json({ error: 'preferences_write_failed' });
+  }
+});
+
+
+const jamCache = new Map();
+app.get('/api/jam', requireSession, async (req, res) => {
+  const userId = req.duoSession.google_id;
+  const forceRefresh = req.query.refresh === '1';
+  const cached = jamCache.get(userId);
+  if (!forceRefresh && cached && Date.now() - cached.at < 3 * 60 * 60 * 1000) {
+    return res.json({ ...cached.data, cached: true });
+  }
+  try {
+    const history = await pool.query(
+      `SELECT track, artist, youtube_video_id, COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
+              MAX(started_at) AS last_played
+       FROM plays
+       WHERE google_id=$1 AND started_at >= now() - interval '180 days'
+       GROUP BY track, artist, youtube_video_id
+       HAVING COUNT(*) FILTER (WHERE seconds_played >= 30) > 0
+       ORDER BY plays DESC, last_played DESC
+       LIMIT 30`,
+      [userId]
+    );
+    const seeds = history.rows;
+    if (!seeds.length) {
+      const data = { items: [], seed: null, message: 'Послушай несколько треков в DuoSound — Jam соберёт первую персональную подборку на основе твоей истории.' };
+      jamCache.set(userId, { at: Date.now(), data });
+      return res.json(data);
+    }
+    const seenIds = new Set(seeds.map(item => item.youtube_video_id).filter(Boolean));
+    const seed = seeds[0];
+    const artist = String(seed.artist || '').trim();
+    const title = String(seed.track || '').replace(/\\s+—\\s+.*$/, '').trim();
+    const query = [artist, title, 'music'].filter(Boolean).join(' ').slice(0, 95);
+    const pref = await pool.query('SELECT region FROM account_preferences WHERE google_id=$1', [userId]);
+    const region = pref.rows[0]?.region || 'FI';
+    const youtube = authenticatedYoutube(req.duoSession);
+    const response = await youtube.search.list({
+      part: 'snippet', q: query || artist || title, type: 'video', videoCategoryId: '10',
+      maxResults: 25, regionCode: region, safeSearch: 'moderate', order: 'relevance'
+    });
+    const items = (response.data.items || []).map(item => ({
+      id: item.id?.videoId, title: item.snippet?.title || '',
+      channel: item.snippet?.channelTitle || '',
+      thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || ''
+    })).filter(item => item.id && !seenIds.has(item.id)).slice(0, 18);
+    const data = {
+      items, seed: { track: title || seed.track, artist, plays: Number(seed.plays || 0) },
+      message: items.length ? '' : 'Пока не удалось найти новые треки по твоей истории. Попробуй обновить Jam позже.'
+    };
+    jamCache.set(userId, { at: Date.now(), data });
+    if (jamCache.size > 500) jamCache.delete(jamCache.keys().next().value);
+    res.json(data);
+  } catch (error) {
+    const result = safeError(error);
+    res.status(result.status).json({
+      error: 'jam_unavailable',
+      message: result.status === 403
+        ? 'YouTube не разрешил сформировать Jam. Проверь доступ к YouTube в Google-аккаунте.'
+        : 'Не удалось собрать Jam: ' + result.message
+    });
   }
 });
 
@@ -987,27 +1051,28 @@ app.get('/api/leaderboard', async (req, res) => {
 
 // Existing listening statistics endpoint.
 app.post('/plays', requireSession, async (req, res) => {
-  const { track, artist, started_at, seconds_played, event_id } = req.body || {};
+  const { track, artist, started_at, seconds_played, event_id, video_id } = req.body || {};
   const safeTrack = typeof track === 'string' ? track.trim().slice(0, 300) : '';
   const safeArtist = typeof artist === 'string' ? artist.trim().slice(0, 300) : '';
   const seconds = Number(seconds_played);
   const started = new Date(started_at);
   const eventId = typeof event_id === 'string' && /^[a-zA-Z0-9._:-]{8,120}$/.test(event_id) ? event_id : null;
+  const videoId = typeof video_id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(video_id) ? video_id : null;
   if (!safeTrack || !safeArtist || !started_at || Number.isNaN(started.getTime()) || !Number.isFinite(seconds) || seconds < 0 || seconds > 86400 || (event_id && !eventId)) {
     return res.status(400).json({ error: 'bad_input', message: 'Track, artist, valid start time and a non-negative scrobble threshold are required.' });
   }
   try {
     const counted = seconds >= 30;
     const result = await pool.query(
-      `INSERT INTO plays (track, artist, started_at, seconds_played, finished, event_id, google_id)
-       SELECT $1, $2, $3, $4, false, $5, $6
+      `INSERT INTO plays (track, artist, started_at, seconds_played, finished, event_id, google_id, youtube_video_id)
+       SELECT $1, $2, $3, $4, false, $5, $6, $7
        WHERE NOT EXISTS (
          SELECT 1 FROM plays
          WHERE google_id = $6 AND track = $1 AND seconds_played >= 30 AND created_at > now() - interval '30 seconds'
        )
        ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING
        RETURNING id`,
-      [safeTrack, safeArtist, started.toISOString(), counted ? 30 : 0, eventId, req.duoSession.google_id]
+      [safeTrack, safeArtist, started.toISOString(), counted ? 30 : 0, eventId, req.duoSession.google_id, videoId]
     );
     res.json({
       ok: true,
