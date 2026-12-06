@@ -142,11 +142,17 @@ function readCookie(req, name) {
 
 async function requireStatsAuth(req, res, next) {
   try {
-    if (process.env.API_KEY && req.get('x-api-key') === process.env.API_KEY) return next();
     const session = await currentSession(req);
-    if (!session) return res.status(401).json({ error: 'unauthorized' });
-    req.duoSession = session;
-    next();
+    if (session) {
+      await ensureGoogleIdentity(session);
+      req.duoSession = session;
+      return next();
+    }
+    if (process.env.API_KEY && req.get('x-api-key') === process.env.API_KEY) {
+      req.statsApiKey = true;
+      return next();
+    }
+    return res.status(401).json({ error: 'unauthorized' });
   } catch (error) {
     console.error('Statistics auth failed:', error.message);
     res.status(500).json({ error: 'statistics_auth_failed' });
@@ -234,7 +240,10 @@ async function init() {
     )
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
+  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
+  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tracks (track TEXT PRIMARY KEY)
   `);
@@ -539,6 +548,75 @@ app.get('/api/home', async (req, res) => {
   }
 });
 
+
+// Account-scoped listening analytics. Legacy anonymous/API-key events remain
+// outside personal analytics; they are never attributed to an arbitrary user.
+app.get('/api/insights', requireSession, async (req, res) => {
+  try {
+    const id = req.duoSession.google_id;
+    const [summary, topTracks, activity] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+                COALESCE(SUM(seconds_played), 0)::bigint AS seconds_listened,
+                COUNT(DISTINCT track)::int AS unique_tracks,
+                COUNT(DISTINCT artist)::int AS unique_artists
+         FROM plays WHERE google_id = $1`, [id]
+      ),
+      pool.query(
+        `SELECT track, artist,
+                COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+                COALESCE(SUM(seconds_played), 0)::bigint AS seconds_listened
+         FROM plays WHERE google_id = $1
+         GROUP BY track, artist
+         ORDER BY plays DESC, seconds_listened DESC, track ASC
+         LIMIT 100`, [id]
+      ),
+      pool.query(
+        `SELECT date_trunc('day', started_at)::date AS day,
+                COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+                COALESCE(SUM(seconds_played), 0)::bigint AS seconds_listened
+         FROM plays WHERE google_id = $1 AND started_at >= now() - interval '365 days'
+         GROUP BY 1 ORDER BY 1 ASC`, [id]
+      )
+    ]);
+    res.json({
+      summary: summary.rows[0] || { plays: 0, seconds_listened: 0, unique_tracks: 0, unique_artists: 0 },
+      top_tracks: topTracks.rows,
+      activity: activity.rows
+    });
+  } catch (error) {
+    console.error('Account insights failed:', error.message);
+    res.status(500).json({ error: 'insights_failed' });
+  }
+});
+
+// Public leaderboard exposes aggregate listening counts and a display label only.
+// Forest contents, track history and listening-time details are not exposed here.
+app.get('/api/leaderboard', async (req, res) => {
+  const scope = req.query.scope === 'friends' ? 'friends' : 'global';
+  if (scope === 'friends') {
+    return res.status(501).json({ error: 'friends_leaderboard_not_ready', message: 'Friends leaderboard will be enabled with the friends system.' });
+  }
+  try {
+    const result = await pool.query(
+      `SELECT p.google_id,
+              COALESCE(NULLIF(p.name, ''), NULLIF(p.email, ''), 'DuoSound listener') AS display_name,
+              COUNT(*) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays
+       FROM user_sessions p
+       JOIN plays pl ON pl.google_id = p.google_id
+       WHERE p.expires_at > now()
+       GROUP BY p.google_id, p.name, p.email
+       ORDER BY plays DESC, display_name ASC
+       LIMIT 100`
+    );
+    // Collapse multiple active sessions for the same Google account in SQL.
+    res.json({ scope: 'global', items: result.rows.map(({ google_id, display_name, plays }, index) => ({ rank: index + 1, user_id: google_id, display_name, plays })) });
+  } catch (error) {
+    console.error('Global leaderboard failed:', error.message);
+    res.status(500).json({ error: 'leaderboard_failed' });
+  }
+});
+
 // Existing listening statistics endpoint.
 app.post('/plays', requireStatsAuth, async (req, res) => {
   const { track, artist, started_at, seconds_played, finished, event_id } = req.body || {};
@@ -552,11 +630,11 @@ app.post('/plays', requireStatsAuth, async (req, res) => {
   }
   try {
     const result = await pool.query(
-      `INSERT INTO plays (track, artist, started_at, seconds_played, finished, event_id)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO plays (track, artist, started_at, seconds_played, finished, event_id, google_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING
        RETURNING id`,
-      [safeTrack, safeArtist, started.toISOString(), Math.round(seconds), Boolean(finished), eventId]
+      [safeTrack, safeArtist, started.toISOString(), Math.round(seconds), Boolean(finished), eventId, req.duoSession?.google_id || null]
     );
     res.json({
       ok: true,
@@ -573,12 +651,17 @@ app.post('/plays', requireStatsAuth, async (req, res) => {
 // Сколько раз сыграна каждая песня (считаем только нормальные прослушивания: 30 сек или дослушано)
 app.get('/counts', requireStatsAuth, async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT n.track AS track, COALESCE(m.plays, c.plays, 0) AS plays
-       FROM (SELECT track FROM tracks UNION SELECT track FROM plays) n
-       LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track) c ON c.track = n.track
-       LEFT JOIN manual_counts m ON m.track = n.track`
-    );
+    const result = req.duoSession
+      ? await pool.query(
+          `SELECT track, COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays
+           FROM plays WHERE google_id = $1 GROUP BY track`, [req.duoSession.google_id]
+        )
+      : await pool.query(
+          `SELECT n.track AS track, COALESCE(m.plays, c.plays, 0) AS plays
+           FROM (SELECT track FROM tracks UNION SELECT track FROM plays) n
+           LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 OR finished GROUP BY track) c ON c.track = n.track
+           LEFT JOIN manual_counts m ON m.track = n.track`
+        );
     const out = {};
     for (const row of result.rows) out[row.track] = row.plays;
     res.json(out);
