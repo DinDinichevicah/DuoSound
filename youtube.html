@@ -171,6 +171,28 @@
     let currentPage = (()=>{try{const p=sessionStorage.getItem(PAGE_STATE_KEY);return ['player','playlists','playlist','subscriptions'].includes(p)?p:'player';}catch(_){return 'player';}})();
     let activePlayerTab = (()=>{try{const t=sessionStorage.getItem(PLAYER_TAB_KEY);return ['video','comments'].includes(t)?t:'video';}catch(_){return 'video';}})();
     let playlistCache = [];
+    const PLAYLIST_CACHE_TTL = 5 * 60 * 1000;
+    const playlistVideoCache = new Map();
+    function readPlaylistCache(key) {
+      try {
+        const value = JSON.parse(sessionStorage.getItem('duosound.cache.' + key) || 'null');
+        return value && Date.now() - value.savedAt < PLAYLIST_CACHE_TTL ? value.data : null;
+      } catch (_) { return null; }
+    }
+    function writePlaylistCache(key, data) {
+      try { sessionStorage.setItem('duosound.cache.' + key, JSON.stringify({ savedAt: Date.now(), data })); } catch (_) {}
+    }
+    async function fetchAllPages(path) {
+      const items = [];
+      let pageToken = '';
+      do {
+        const url = path + (path.includes('?') ? '&' : '?') + 'pageToken=' + encodeURIComponent(pageToken);
+        const page = await api(url);
+        items.push(...(page.items || []));
+        pageToken = page.nextPageToken || '';
+      } while (pageToken);
+      return items;
+    }
     let selectedPlaylistId = (()=>{try{return sessionStorage.getItem('duosound.youtube.playlist-id.v1')||'';}catch(_){return '';}})();
     let preferences = { region: 'FI', musicChannels: [] };
     const regionNames = { FI:'Финляндии', RU:'России', US:'США', GB:'Великобритании', DE:'Германии', FR:'Франции', SE:'Швеции', PL:'Польше', JP:'Японии', KR:'Южной Корее', BR:'Бразилии', CA:'Канаде', AU:'Австралии', ES:'Испании', IT:'Италии', NL:'Нидерландах', TR:'Турции', IN:'Индии' };
@@ -687,36 +709,83 @@
         renderVideos($('homeGrid'), result.items || []);
       } catch (error) { $('homeGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Добавь YOUTUBE_API_KEY в переменные окружения сервера.</div>'; }
     }
-    async function loadPlaylists() {
-      $('playlistsGrid').innerHTML = '<div class="empty">Загрузка плейлистов...</div>';
-      try {
-        const result = await api('/api/playlists');
-        playlistCache = result.items || [];
-        $('playlistsGrid').innerHTML = '';
-        if (!playlistCache.length) { $('playlistsGrid').innerHTML = '<div class="empty">Плейлистов пока нет или YouTube не вернул их.</div>'; return; }
-        if(selectedPlaylistId){const saved=playlistCache.find(p=>p.id===selectedPlaylistId);if(saved&&currentPage==='playlist')loadPlaylist(saved);}
-        playlistCache.forEach((playlist) => {
-          const card = document.createElement('article');
-          card.className = 'playlist';
-          card.innerHTML = '<img loading="lazy" src="' + escapeAttr(playlist.thumbnail) + '" alt=""><div><h3>' + escapeHtml(playlist.title) + '</h3><p>' + playlist.count + ' видео · ' + escapeHtml(playlist.privacy) + '</p></div>';
-          card.addEventListener('click', () => {selectedPlaylistId=playlist.id;try{sessionStorage.setItem('duosound.youtube.playlist-id.v1',playlist.id);}catch(_){}loadPlaylist(playlist);});
-          $('playlistsGrid').appendChild(card);
+    function renderPlaylistCards() {
+      $('playlistsGrid').innerHTML = '';
+      if (!playlistCache.length) {
+        $('playlistsGrid').innerHTML = '<div class="empty">Плейлистов пока нет или YouTube не вернул их.</div>';
+        return;
+      }
+      playlistCache.forEach((playlist) => {
+        const card = document.createElement('article');
+        card.className = 'playlist';
+        card.innerHTML = '<img loading="lazy" src="' + escapeAttr(playlist.thumbnail) + '" alt=""><div><h3>' + escapeHtml(playlist.title) + '</h3><p>' + playlist.count + ' видео · ' + escapeHtml(playlist.privacy) + '</p></div>';
+        card.addEventListener('click', () => {
+          selectedPlaylistId = playlist.id;
+          try { sessionStorage.setItem('duosound.youtube.playlist-id.v1', playlist.id); } catch (_) {}
+          loadPlaylist(playlist);
         });
-      } catch (error) { $('playlistsGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Сначала войди через Google.</div>'; }
+        $('playlistsGrid').appendChild(card);
+      });
     }
-    async function loadPlaylist(playlist) {
+    async function loadPlaylists(force = false) {
+      if (!force) {
+        const cached = readPlaylistCache('playlists');
+        if (cached) {
+          playlistCache = cached;
+          renderPlaylistCards();
+          return;
+        }
+      }
+      $('playlistsGrid').innerHTML = '<div class="empty">Загружаем все плейлисты...</div>';
+      try {
+        playlistCache = await fetchAllPages('/api/playlists');
+        writePlaylistCache('playlists', playlistCache);
+        renderPlaylistCards();
+        if (selectedPlaylistId && currentPage === 'playlist') {
+          const saved = playlistCache.find(p => p.id === selectedPlaylistId);
+          if (saved) loadPlaylist(saved);
+        }
+      } catch (error) {
+        $('playlistsGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Сначала войди через Google.</div>';
+      }
+    }
+    async function loadPlaylist(playlist, force = false) {
       showPage('playlist');
       $('playlistTitle').textContent = playlist.title;
       $('playlistVideos').innerHTML = '<div class="player-actions"><button class="primary" id="playWholePlaylist">▶ Слушать плейлист</button><button class="ghost" id="shuffleWholePlaylist">🔀 Перемешать плейлист</button></div><div class="grid" id="playlistVideoCards"></div>';
       try {
-        const result = await api('/api/playlists/' + encodeURIComponent(playlist.id) + '/videos');
-        renderVideos($('playlistVideoCards'), result.items || []);
-        youtubeQueue=result.items||[];persistPlayback();publishQueue();
-        $('playWholePlaylist').addEventListener('click',()=>{const ids=youtubeQueue.map(v=>v.id).filter(Boolean);if(ids.length)runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:0}));showPage('player');});
-        $('shuffleWholePlaylist').addEventListener('click',()=>{for(let i=youtubeQueue.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[youtubeQueue[i],youtubeQueue[j]]=[youtubeQueue[j],youtubeQueue[i]];}publishQueue();const ids=youtubeQueue.map(v=>v.id).filter(Boolean);if(ids.length)runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:0}));showPage('player');status('Плейлист перемешан.');});
-      } catch (error) { $('playlistVideos').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>'; }
+        let videos = !force ? (playlistVideoCache.get(playlist.id) || readPlaylistCache('playlist:' + playlist.id)) : null;
+        if (!videos) {
+          $('playlistVideoCards').innerHTML = '<div class="empty">Загружаем все треки плейлиста...</div>';
+          videos = await fetchAllPages('/api/playlists/' + encodeURIComponent(playlist.id) + '/videos');
+          playlistVideoCache.set(playlist.id, videos);
+          writePlaylistCache('playlist:' + playlist.id, videos);
+        }
+        youtubeQueue = videos;
+        renderVideos($('playlistVideoCards'), videos);
+        persistPlayback();
+        publishQueue();
+        $('playWholePlaylist').addEventListener('click', () => {
+          const ids = youtubeQueue.map(v => v.id).filter(Boolean);
+          if (ids.length) runYoutubeAction(() => ytPlayer.loadPlaylist({ playlist: ids, index: 0 }));
+          showPage('player');
+        });
+        $('shuffleWholePlaylist').addEventListener('click', () => {
+          for (let i = youtubeQueue.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [youtubeQueue[i], youtubeQueue[j]] = [youtubeQueue[j], youtubeQueue[i]];
+          }
+          publishQueue();
+          const ids = youtubeQueue.map(v => v.id).filter(Boolean);
+          if (ids.length) runYoutubeAction(() => ytPlayer.loadPlaylist({ playlist: ids, index: 0 }));
+          showPage('player');
+          status('Плейлист перемешан.');
+        });
+      } catch (error) {
+        $('playlistVideos').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>';
+      }
     }
-    $('refreshPlaylists').addEventListener('click', loadPlaylists);
+    $('refreshPlaylists').addEventListener('click', () => loadPlaylists(true));
     $('backPlaylists').addEventListener('click', () => { showPage('playlists'); loadPlaylists(); });
     async function loadSubscriptions() {
       await loadPreferences();
