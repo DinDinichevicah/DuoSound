@@ -122,7 +122,6 @@
         }
       }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'ready') { forestReady = true; sendAll(); }
-      if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'change') { saveManual(e.data.name, e.data.plays); }
       if (e.source === forestFrame.contentWindow && e.data?.type === 'duosound:tree-select') { window.parent.postMessage(e.data, location.origin); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'fs') {
         // запасной полный экран: растягиваем лес на всю страницу
@@ -842,11 +841,9 @@
             counts[name] = (counts[name] || 0) + 1;
             if (name === shownName) updateTree(name); else ensureTree(name);
             window.parent.postMessage({ type: 'duosound:stats-updated', source: 'local' }, location.origin);
-          } else if (item.path === '/manual') {
-            counts[item.body.track] = Math.round(item.body.plays);
             ensureTree(item.body.track);
           }
-          if (item.path === '/manual' || item.path === '/plays') layoutForest();
+          if (item.path === '/plays') layoutForest();
           log('Сохранено на сервере: ' + item.path);
         }
       } catch (error) {
@@ -948,23 +945,6 @@
     });
 
     // Сохраняет новое число прослушиваний на сервере и перестраивает дерево
-    async function saveManual(name, plays) {
-      if (!name || !Number.isFinite(plays) || plays < 0) {
-        log('Проверьте название и число');
-        return;
-      }
-      queueStatsWrite('/manual', { track: name, plays: Math.round(plays) });
-    }
-
-    document.getElementById('savePlays').addEventListener('click', () => {
-      const name = document.getElementById('editName').value.trim();
-      const plays = Number(document.getElementById('editPlays').value);
-      const mood = document.getElementById('editMood').value;
-      if (name) { moods[name] = mood; localStorage.setItem('duoMoods', JSON.stringify(moods)); }
-      saveManual(name, plays);
-    });
-
-    // Масштаб
     function zoomBy(f) {
       cam.z = Math.min(4, Math.max(0.1, cam.z * f));
     }
@@ -1073,12 +1053,12 @@
       }
       if (drag.holding && drag.tree) {
         // Отпустили после зажатия: сохраняем итоговое число на сервере
-        saveManual(drag.tree.name, counts[drag.tree.name]);
+
       } else if (!drag.moved && drag.tree) {
         // Нажатие на дерево: спрашиваем новое число прослушиваний
         const name = drag.tree.name;
         const v = prompt('Сколько прослушиваний у «' + name + '»?', String(counts[name] || 0));
-        if (v !== null) saveManual(name, Number(v));
+
       } else if (drag.moved && drag.moveThis && drag.tree) {
         if (overlapsAny(drag.tree)) {
           // Место занято: возвращаем дерево на прежнее место
@@ -1132,7 +1112,7 @@
       if (!selected.size) { log('Сначала выделите деревья (включите режим выделения и кликните)'); return; }
       for (const name of selected) {
         const v = min + Math.floor(Math.random() * (max - min + 1));
-        saveManual(name, v);
+
       }
       log('Выделенным деревьям выставлено случайное число от ' + min + ' до ' + max);
     }
