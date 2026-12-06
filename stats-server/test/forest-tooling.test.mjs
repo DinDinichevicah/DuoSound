@@ -46,7 +46,7 @@ test('forest preserves the core growth contract and uses local Three.js', () => 
 
 test('YouTube playback creates and highlights the matching forest tree', () => {
   assert.ok(youtube.includes("track: session.title + ' — ' + (session.channel || 'YouTube')"));
-  assert.ok(appShell.includes("data.type==='duosound:track'||data.type==='duosound:state'"));
+  assert.ok(appShell.includes("data.type==='duosound:track'||(data.type==='duosound:state'&&data.source===activeSource)"));
   assert.ok(indexPage.includes("e.data.source === 'youtube' && e.data.artist"));
   assert.ok(indexPage.includes("type: 'now-playing'"));
   assert.ok(source.includes("d.type === 'now-playing'"));
