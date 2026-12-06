@@ -90,7 +90,10 @@
     const API = window.DUOSOUND_API_URL || '';
     const $ = (id) => document.getElementById(id);
     const statusBox = $('status');
-    let currentPage = 'home';
+    const PAGE_STATE_KEY='duosound.youtube.page.v1';
+    const PLAYER_TAB_KEY='duosound.youtube.player-tab.v1';
+    let currentPage = (()=>{try{const p=sessionStorage.getItem(PAGE_STATE_KEY);return ['home','search','playlists','playlist','subscriptions','player','local'].includes(p)?p:'home';}catch(_){return 'home';}})();
+    let activePlayerTab = (()=>{try{const t=sessionStorage.getItem(PLAYER_TAB_KEY);return ['video','comments','related'].includes(t)?t:'video';}catch(_){return 'video';}})();
     let playlistCache = [];
     let preferences = { region: 'FI', musicChannels: [] };
     const regionNames = { FI:'Финляндии', RU:'России', US:'США', GB:'Великобритании', DE:'Германии', FR:'Франции', SE:'Швеции', PL:'Польше', JP:'Японии', KR:'Южной Корее', BR:'Бразилии', CA:'Канаде', AU:'Австралии', ES:'Испании', IT:'Италии', NL:'Нидерландах', TR:'Турции', IN:'Индии' };
@@ -194,6 +197,7 @@
     }
     function showPage(page) {
       currentPage = page;
+      try{sessionStorage.setItem(PAGE_STATE_KEY,page);}catch(_){}
       ['home','search','playlists','playlist','subscriptions','player','local'].forEach((name) => $(name + 'Page').classList.toggle('hidden', name !== page));
       if (page === 'player') ensureYoutubePlayer();
       document.querySelectorAll('.nav button').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
@@ -446,7 +450,8 @@
     }
     function publishQueue(){window.parent.postMessage({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId},location.origin);renderQueue();}
     function renderQueue(){const node=$('youtubeQueue');if(!node)return;node.innerHTML=youtubeQueue.length?youtubeQueue.map((v,i)=>'<div class="queue-row"><img src="'+escapeAttr(v.thumbnail||'')+'" alt=""><div><b>'+escapeHtml(v.title)+'</b><br><small>'+escapeHtml(v.channel||'')+'</small></div></div>').join(''):'Очередь появится после выбора плейлиста или добавления видео.';}
-    function setPlayerTab(tab){document.querySelectorAll('[data-player-tab]').forEach(b=>b.classList.toggle('active',b.dataset.playerTab===tab));['video','comments','related','queue'].forEach(k=>$(k+'Panel').classList.toggle('hidden',k!==tab));if(tab==='comments')loadComments();if(tab==='related')loadRelated();}
+    function setPlayerTab(tab){
+      activePlayerTab=tab;try{sessionStorage.setItem(PLAYER_TAB_KEY,tab);}catch(_){}document.querySelectorAll('[data-player-tab]').forEach(b=>b.classList.toggle('active',b.dataset.playerTab===tab));['video','comments','related','queue'].forEach(k=>$(k+'Panel').classList.toggle('hidden',k!==tab));if(tab==='comments')loadComments();if(tab==='related')loadRelated();}
     document.querySelectorAll('[data-player-tab]').forEach(b=>b.addEventListener('click',()=>setPlayerTab(b.dataset.playerTab)));
     async function loadComments(){const box=$('commentsPanel');if(!currentVideoId){box.innerHTML='<div class="empty">Сначала выбери видео.</div>';return;}box.innerHTML='<div class="empty">Загружаем комментарии…</div>';try{const d=await api('/api/videos/'+currentVideoId+'/comments');box.innerHTML=(d.items||[]).map(x=>'<article class="comment"><b>'+escapeHtml(x.author)+'</b><p>'+escapeHtml(x.text)+'</p><div class="comment-actions">❤ '+Number(x.likeCount||0)+' лайков <span>·</span>'+escapeHtml(x.publishedAt?new Date(x.publishedAt).toLocaleDateString('ru-RU'):'')+'</div></article>').join('')||'<div class="empty">У этого видео пока нет комментариев.</div>';}catch(e){const m=e.message||'';const friendly=/403|permission|insufficient|scope/i.test(m)?'Для комментариев переподключи Google и разреши доступ к YouTube.':/404|disabled|turned off/i.test(m)?'Автор отключил комментарии к этому видео.':'YouTube временно не отдаёт комментарии. Попробуй позже.';box.innerHTML='<div class="empty">'+friendly+'</div>';}}
     async function loadRelated(){const box=$('relatedAsideGrid')||$('relatedGrid');if(!currentVideoId){box.innerHTML='<div class="empty">Сначала выбери видео.</div>';return;}box.innerHTML='<div class="empty">Подбираем похожие видео…</div>';try{const d=await api('/api/videos/'+currentVideoId+'/related');const items=(d.items||[]).filter(x=>x.id!==currentVideoId);box.innerHTML=items.map(x=>'<article class="recommend-tile" data-recommend="'+escapeAttr(x.id)+'" data-title="'+escapeAttr(x.title)+'" data-channel="'+escapeAttr(x.channel)+'"><img loading="lazy" src="'+escapeAttr(x.thumbnail)+'" alt=""><div><strong>'+escapeHtml(x.title)+'</strong><small>'+escapeHtml(x.channel)+'</small></div></article>').join('')||'<div class="empty">Пока не удалось подобрать похожие видео.</div>';box.querySelectorAll('[data-recommend]').forEach(n=>n.addEventListener('click',()=>playVideo(n.dataset.recommend,n.dataset.title,n.dataset.channel)));}catch(e){box.innerHTML='<div class="empty">Рекомендации временно недоступны. Попробуй позже.</div>';}}
