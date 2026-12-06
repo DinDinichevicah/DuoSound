@@ -13,6 +13,13 @@
   #bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 6px; z-index: 2; }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   #help { position: fixed; right: 8px; bottom: 96px; max-width: 320px; background: rgba(0,0,0,.8); color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; display: none; z-index: 5; }
+  #legend { position: fixed; left: 12px; bottom: 112px; z-index: 2; max-width: 250px; padding: 10px 12px; border: 1px solid #4b3d5c; border-radius: 12px; background: rgba(18,16,26,.78); backdrop-filter: blur(8px); color: #e9e2f3; font-size: 12px; line-height: 1.55; cursor: pointer; }
+  #legend b { display: block; margin-bottom: 4px; color: #fff; }
+  #legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 9px; }
+  #legend div:last-child i:first-child { margin-left: 0; }
+  #legend.min div { display: none; }
+  body.embed #legend { bottom: 84px; }
+  @media(max-width:560px){ #legend, body.embed #legend { bottom: 134px; max-width: 190px; } }
   #tip { position: fixed; display: none; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; pointer-events: none; z-index: 4; }
   #box { position: fixed; display: none; border: 1px dashed #ffe066; background: rgba(255,224,102,.15); pointer-events: none; z-index: 3; }
   #bar button, #bar select { padding: 6px; border-radius: 6px; border: 0; }
@@ -47,6 +54,12 @@
 </div>
 <div id="box"></div>
 <div id="tip"></div>
+<div id="legend" title="Нажми, чтобы свернуть" onclick="this.classList.toggle('min')">
+  <b>Как читать лес</b>
+  <div>🌳 Одно дерево — одна песня</div>
+  <div>Чем больше прослушиваний, тем крупнее дерево</div>
+  <div><i style="background:#3fbf5a"></i>энергичное<i style="background:#a0a0a0"></i>грустное<i style="background:#a8d8b9"></i>спокойное</div>
+</div>
 <div id="help">
   <b>Управление просмотром</b><br>
   Левая кнопка — вращать, правая или два пальца — двигать, колесо или щипок — масштаб.<br>
@@ -603,13 +616,13 @@ scene.add(moonHalo);
 
 // Тонкие лучи сквозь кроны
 const lightRays = new THREE.Group();
-for (let i = 0; i < 7; i++) {
+for (let i = 0; i < 3; i++) {
   const ray = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.18, 4.2 + (i % 3), 38 + (i % 2) * 8, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: i % 2 ? 0x8be8c7 : 0xb1a5ff, transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.CylinderGeometry(0.12, 1.8 + (i % 3) * 0.5, 38 + (i % 2) * 8, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: i % 2 ? 0x8be8c7 : 0xb1a5ff, transparent: true, opacity: 0.012, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
   );
-  ray.position.set((i - 3) * 11, 23 + (i % 2) * 5, -12 + (i % 3) * 13);
-  ray.rotation.z = (i - 3) * 0.035;
+  ray.position.set((i - 1) * 16, 23 + (i % 2) * 5, -12 + (i % 3) * 13);
+  ray.rotation.z = (i - 1) * 0.035;
   ray.rotation.x = (i % 2 ? 1 : -1) * 0.08;
   lightRays.add(ray);
 }
@@ -665,11 +678,11 @@ const natureStemGeo = new THREE.CylinderGeometry(0.065, 0.09, 0.38, 7);
 const natureCapGeo = new THREE.SphereGeometry(1, 10, 7);
 const natureFlowerStemGeo = new THREE.CylinderGeometry(0.025, 0.04, 0.48, 6);
 const natureFlowerGeo = new THREE.OctahedronGeometry(0.13, 0);
-const natureMossMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x176b45, emissiveIntensity: 0.85, roughness: 0.9 });
+const natureMossMat = new THREE.MeshStandardMaterial({ color: 0x2f5e48, emissive: 0x123b2b, emissiveIntensity: 0.3, roughness: 0.95 });
 const natureStemMat = new THREE.MeshStandardMaterial({ color: 0xc3e6c8, emissive: 0x174c43, emissiveIntensity: 0.22, roughness: 0.8 });
-const natureCapMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x542c86, emissiveIntensity: 1.05, roughness: 0.55 });
+const natureCapMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x542c86, emissiveIntensity: 0.45, roughness: 0.55 });
 const natureFlowerStemMat = new THREE.MeshStandardMaterial({ color: 0x9acb9e, roughness: 0.9 });
-const natureFlowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x247f9a, emissiveIntensity: 1.2, roughness: 0.55 });
+const natureFlowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x247f9a, emissiveIntensity: 0.5, roughness: 0.55 });
 const natureDummy = new THREE.Object3D();
 function placeNature(mesh, index, x, y, z, sx, sy, sz, rotation, color) {
   natureDummy.position.set(x, y, z);
@@ -685,23 +698,23 @@ function rebuildFloorNature(radius) {
     if (child.isInstancedMesh) child.dispose();
   }
   const rr = rng(0xD0050A);
-  const moss = new THREE.InstancedMesh(natureMossGeo, natureMossMat, 150);
-  const mushroomStems = new THREE.InstancedMesh(natureStemGeo, natureStemMat, 52);
-  const mushroomCaps = new THREE.InstancedMesh(natureCapGeo, natureCapMat, 52);
-  const flowerStems = new THREE.InstancedMesh(natureFlowerStemGeo, natureFlowerStemMat, 92);
-  const flowerHeads = new THREE.InstancedMesh(natureFlowerGeo, natureFlowerMat, 92);
-  for (let i = 0; i < 150; i++) {
+  const moss = new THREE.InstancedMesh(natureMossGeo, natureMossMat, 60);
+  const mushroomStems = new THREE.InstancedMesh(natureStemGeo, natureStemMat, 18);
+  const mushroomCaps = new THREE.InstancedMesh(natureCapGeo, natureCapMat, 18);
+  const flowerStems = new THREE.InstancedMesh(natureFlowerStemGeo, natureFlowerStemMat, 30);
+  const flowerHeads = new THREE.InstancedMesh(natureFlowerGeo, natureFlowerMat, 30);
+  for (let i = 0; i < 60; i++) {
     const a = rr() * Math.PI * 2, r = radius * (0.12 + 0.82 * Math.sqrt(rr()));
-    placeNature(moss, i, Math.cos(a) * r, 0.025, Math.sin(a) * r, 0.7 + rr() * 0.9, 0.025, 0.42 + rr() * 0.35, a);
+    placeNature(moss, i, Math.cos(a) * r, 0.025, Math.sin(a) * r, 0.45 + rr() * 0.55, 0.02, 0.3 + rr() * 0.25, a);
   }
-  for (let i = 0; i < 52; i++) {
+  for (let i = 0; i < 18; i++) {
     const a = rr() * Math.PI * 2, r = radius * (0.1 + 0.84 * Math.sqrt(rr()));
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const hue = [0x9b79d8, 0x78c6b7, 0xd98cb9, 0xb9a7ef][i % 4];
     placeNature(mushroomStems, i, x, 0.19, z, 1, 1, 1, a);
     placeNature(mushroomCaps, i, x, 0.42, z, 0.28, 0.17, 0.28, a, hue);
   }
-  for (let i = 0; i < 92; i++) {
+  for (let i = 0; i < 30; i++) {
     const a = rr() * Math.PI * 2, r = radius * (0.12 + 0.82 * Math.sqrt(rr()));
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const hue = [0x8de4d0, 0xe9a9d2, 0xa9b8ff, 0xf0d58c][i % 4];
@@ -827,7 +840,7 @@ function layout() {
 
 // камера: показать весь лес сразу
 function fitCamera(instant = false) {
-  const R = forestR + 5, pos = [0, 14 + R * 0.75, 10 + R * 1.1];
+  const R = forestR + 5, pos = [0, 10 + R * 0.6, 8 + R * 0.95];
   if (instant) { camera.position.set(pos[0], pos[1], pos[2]); controls.target.set(0, 2, 0); controls.update(); }
   else flyTo(pos, [0, 2, 0]);
 }
@@ -911,7 +924,7 @@ function animateAtmosphere(t) {
   skyUniforms.uTime.value = t;
   starMaterial.opacity = 0.66 + 0.12 * Math.sin(t * 0.37);
   lightRays.children.forEach((ray, i) => {
-    ray.material.opacity = 0.018 + 0.022 * (0.5 + 0.5 * Math.sin(t * 0.22 + i * 0.9));
+    ray.material.opacity = 0.006 + 0.01 * (0.5 + 0.5 * Math.sin(t * 0.22 + i * 0.9));
   });
   for (const song of songs.values()) {
     const ring = song.group.userData.activeRing;
