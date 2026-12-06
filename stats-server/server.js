@@ -443,7 +443,7 @@ app.put('/api/preferences', requireSession, async (req, res) => {
 
 
 const jamCache = new Map();
-const JAM_ALGORITHM_VERSION = 3;
+const JAM_ALGORITHM_VERSION = 4;
 app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
@@ -472,13 +472,21 @@ app.get('/api/jam', requireSession, async (req, res) => {
       [userId]
     );
     const seeds = history.rows || [];
-    const songTitle = value => {
+    // Current YouTube scrobbles store "video title — channel" and put the
+    // channel name in artist. Only trust an artist explicitly present before
+    // "|" or a legacy artist field that is not just the uploader/channel.
+    const parseTrack = value => {
       const raw = String(value || '');
       const parts = raw.split('|');
-      return String(parts.length > 1 ? parts[parts.length - 1] : parts[0])
-        .replace(/\s+—\s+.*$/, '')
-        .trim();
+      const titlePart = parts.length > 1 ? parts.slice(1).join('|') : parts[0];
+      const channelMatch = titlePart.match(/\s+—\s+(.+)$/);
+      return {
+        title: titlePart.replace(/\s+—\s+.*$/, '').trim(),
+        channel: channelMatch ? channelMatch[1].trim() : '',
+        explicitArtist: parts.length > 1 ? parts[0].trim() : ''
+      };
     };
+    const songTitle = value => parseTrack(value).title;
     const isBlockedContent = value =>
       /\b(gta|grand theft auto|gameplay|gaming|walkthrough|let'?s play|trailer|teaser|cinematic|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|игров(ой|ого|ые)|реакци|обзор|мем|шортс/i
         .test(String(value || ''));
@@ -511,13 +519,16 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const artistWeights = new Map();
     const termWeights = new Map();
     for (const row of musicSeeds) {
-      const artistName = String(row.artist || '').trim();
+      const parsed = parseTrack(row.track);
+      const storedArtist = String(row.artist || '').trim();
+      const artistName = parsed.explicitArtist ||
+        (storedArtist && normalize(storedArtist) !== normalize(parsed.channel) ? storedArtist : '');
       const plays = Math.max(1, Number(row.plays || 1));
-      if (artistName && !String(row.track || '').includes('|') && !isBlockedContent(artistName)) {
+      if (artistName && !isBlockedContent(artistName)) {
         artistWeights.set(artistName, (artistWeights.get(artistName) || 0) + plays);
       }
       const artistTokens = new Set(tokens(artistName));
-      for (const token of tokens(songTitle(row.track))) {
+      for (const token of tokens(parsed.title)) {
         if (artistTokens.has(token) || stopWords.has(token)) continue;
         termWeights.set(token, (termWeights.get(token) || 0) + plays);
       }
@@ -525,10 +536,14 @@ app.get('/api/jam', requireSession, async (req, res) => {
 
     const rankedArtists = [...artistWeights.entries()]
       .sort((a, b) => b[1] - a[1]);
-    const topSeeds = musicSeeds.slice(0, Math.min(10, musicSeeds.length));
+    // Sample broadly from the listener's strongest 50 distinct musical plays.
+    const topSeeds = musicSeeds.slice(0, Math.min(50, musicSeeds.length));
     const seed = topSeeds[Math.floor(Math.random() * topSeeds.length)];
-    const seedArtist = String(seed.track || '').includes('|') ? '' : String(seed.artist || '').trim();
-    const seedTrack = songTitle(seed.track);
+    const parsedSeed = parseTrack(seed.track);
+    const storedSeedArtist = String(seed.artist || '').trim();
+    const seedArtist = parsedSeed.explicitArtist ||
+      (storedSeedArtist && normalize(storedSeedArtist) !== normalize(parsedSeed.channel) ? storedSeedArtist : '');
+    const seedTrack = parsedSeed.title;
 
     const scoreCandidate = (videoTitle, channel, source, publishedAt) => {
       const titleText = normalize(videoTitle);
@@ -593,9 +608,12 @@ app.get('/api/jam', requireSession, async (req, res) => {
     // musical seed. One search call per refresh keeps quota predictable.
     // Search around the randomly selected musical seed, so refreshes can
     // explore different parts of the listener's taste instead of one fixed query.
-    const discoveryQuery = seedArtist
-      ? '"' + seedArtist.replace(/"/g, '') + '" music'
-      : '"' + seedTrack.replace(/"/g, '') + '" music';
+    const cleanQueryPart = value => String(value || '').replace(/["']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+    const queryArtist = cleanQueryPart(seedArtist);
+    const queryTrack = cleanQueryPart(seedTrack);
+    const discoveryQuery = queryArtist && queryTrack
+      ? '"' + queryArtist + '" "' + queryTrack + '"'
+      : '"' + queryTrack + '" official audio';
     try {
       const discovered = await youtube.search.list({
         part: 'snippet',
