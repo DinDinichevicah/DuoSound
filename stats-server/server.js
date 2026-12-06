@@ -247,8 +247,7 @@ async function init() {
     )
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
-  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
-  await pool.query(`
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');  await pool.query(`
     CREATE TABLE IF NOT EXISTS tracks (track TEXT PRIMARY KEY)
   `);
   await pool.query(`
@@ -497,9 +496,9 @@ app.get('/api/jam', requireSession, async (req, res) => {
       if (artistName) artistProfile.set(artistName, (artistProfile.get(artistName) || 0) + playWeight);
       const artistTokens = new Set(tasteTokens(artistName));
       for (const token of tasteTokens(row.track)) {        if (artistTokens.has(token) || stopWords.has(token)) continue;
-        trackTermWeights.set(token, (trackTermWeights.get(token) || 0) + playWeight);
-      }
+        trackTermWeights.set(token, (trackTermWeights.get(token) || 0) + playWeight);      }
     }
+    const historyArtists = [...artistProfile.keys()];
     const scoreCandidate = (videoTitle, channel, source, publishedAt, sourceWeight) => {
       const titleText = normalizeTasteText(videoTitle);
       const channelText = normalizeTasteText(channel);
@@ -747,8 +746,7 @@ app.get('/api/playlists/:playlistId/videos', requireSession, async (req, res) =>
 
 const relatedCache = new Map();
 const aspectCache = new Map();
-app.get('/api/videos/:videoId/related', async (req, res) => {
-  try {
+app.get('/api/videos/:videoId/related', async (req, res) => {  try {
     const videoId = String(req.params.videoId || '');
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
     const cachedRelated = relatedCache.get(videoId);
@@ -997,8 +995,7 @@ app.get('/api/friends/requests', requireSession, async (req, res) => {
 });
 app.post('/api/friends/requests', requireSession, async (req, res) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase().replace(/^@/, '') : '';
-  if (!/^[a-z0-9_]{3,24}$/.test(username)) return res.status(400).json({ error: 'bad_username' });
-  try {
+  if (!/^[a-z0-9_]{3,24}$/.test(username)) return res.status(400).json({ error: 'bad_username' });  try {
     await ensureProfile(req.duoSession);
     const target = await pool.query('SELECT google_id FROM user_profiles WHERE username=$1', [username]);
     if (!target.rowCount) return res.status(404).json({ error: 'user_not_found' });
@@ -1247,8 +1244,7 @@ app.get('/counts', requireStatsAuth, async (req, res) => {
       ? await pool.query(
           `SELECT track, COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
            FROM plays WHERE google_id = $1 GROUP BY track`, [req.duoSession.google_id]
-        )
-      : await pool.query(
+        )      : await pool.query(
           `SELECT n.track AS track, COALESCE(c.plays, 0) AS plays
            FROM (SELECT track FROM tracks UNION SELECT track FROM plays) n
            LEFT JOIN (SELECT track, COUNT(*)::int AS plays FROM plays WHERE seconds_played >= 30 GROUP BY track) c ON c.track = n.track`
