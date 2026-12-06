@@ -650,6 +650,8 @@
     renderQueue();
     loadAccount();
     loadPreferences().then(loadHome);
+    if(currentPage==='subscriptions')loadSubscriptions();
+    if(currentPage==='playlists'||currentPage==='playlist')loadPlaylists();
     $('homeLabel').textContent = 'Популярное в ' + (regionNames[preferences.region] || 'Финляндии');
   </script>
 </body>
