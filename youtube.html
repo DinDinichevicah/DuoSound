@@ -350,7 +350,9 @@
           return;
         }
         renderVideos(grid, items);
-        hint.textContent = 'Подборка сформирована по твоей истории DuoSound.';
+        hint.textContent = data.refreshCooldown
+          ? 'Эту подборку обновляли меньше минуты назад. Подожди немного перед следующим обновлением.'
+          : 'Подборка собрана по твоим прослушиваниям и поиску похожей музыки на YouTube.';
       } catch (error) {
         if (requestId !== jamRequestId) return;
         const message = error.name === 'AbortError'
