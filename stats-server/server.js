@@ -860,6 +860,34 @@ app.get('/api/insights', requireSession, async (req, res) => {
   }
 });
 
+
+app.get('/api/insights/track', requireSession, async (req, res) => {
+  const track = typeof req.query.track === 'string' ? req.query.track.trim().slice(0, 300) : '';
+  const artist = typeof req.query.artist === 'string' ? req.query.artist.trim().slice(0, 200) : '';
+  if (!track) return res.status(400).json({ error: 'track_required' });
+  try {
+    const id = req.duoSession.google_id;
+    const [summary, history] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+                COALESCE(SUM(seconds_played),0)::bigint AS seconds_listened
+         FROM plays WHERE google_id=$1 AND track=$2 AND ($3='' OR artist=$3)`,
+        [id, track, artist]
+      ),
+      pool.query(
+        `SELECT date_trunc('day',started_at)::date AS day,
+                COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+                COALESCE(SUM(seconds_played),0)::bigint AS seconds_listened
+         FROM plays WHERE google_id=$1 AND track=$2 AND ($3='' OR artist=$3)
+           AND started_at >= now() - interval '365 days'
+         GROUP BY 1 ORDER BY 1 ASC`,
+        [id, track, artist]
+      )
+    ]);
+    res.json({ summary: summary.rows[0], history: history.rows });
+  } catch (error) { console.error('Track insights failed:', error.message); res.status(500).json({ error: 'track_insights_failed' }); }
+});
+
 // Public leaderboard exposes aggregate listening counts and a display label only.
 // Forest contents, track history and listening-time details are not exposed here.
 app.get('/api/leaderboard', async (req, res) => {
