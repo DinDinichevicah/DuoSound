@@ -1,5 +1,13 @@
-FROM nginx:alpine
-COPY index.html /usr/share/nginx/html/index.html
-COPY youtube.html /usr/share/nginx/html/youtube.html
-COPY forest3d.html /usr/share/nginx/html/forest3d.html
-EXPOSE 80
+FROM node:20-alpine
+WORKDIR /app
+
+COPY stats-server/package*.json ./
+RUN npm install --omit=dev
+
+COPY stats-server/ ./
+RUN mkdir -p public
+COPY index.html youtube.html forest3d.html ./public/
+
+ENV NODE_ENV=production
+EXPOSE 10000
+CMD ["node", "server.js"]
