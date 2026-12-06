@@ -520,14 +520,92 @@ function makePoints(n, R, cy, color, size, r, kind) {
 
 // ================= ЛЕС =================
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x16261f);
-scene.fog = new THREE.Fog(0x16261f, 80, 220);
+scene.background = new THREE.Color(0x111629);
+scene.fog = new THREE.Fog(0x17243a, 80, 220);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1500);
 camera.position.set(0, 30, 60);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
+
+// ================= СУМЕРЕЧНОЕ НЕБО =================
+const skyUniforms = { uTime: { value: 0 } };
+const skyVertexShader = [
+  "varying vec3 vWorldDirection;",
+  "void main() {",
+  "  vec4 worldPosition = modelMatrix * vec4(position, 1.0);",
+  "  vWorldDirection = normalize(worldPosition.xyz);",
+  "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
+  "}"
+].join("\n");
+const skyFragmentShader = [
+  "uniform float uTime;",
+  "varying vec3 vWorldDirection;",
+  "void main() {",
+  "  vec3 dir = normalize(vWorldDirection);",
+  "  float horizon = smoothstep(-0.18, 0.72, dir.y);",
+  "  vec3 sky = mix(vec3(0.025, 0.035, 0.085), vec3(0.20, 0.16, 0.34), horizon);",
+  "  sky = mix(sky, vec3(0.055, 0.19, 0.25), smoothstep(0.02, 0.42, dir.y) * 0.42);",
+  "  float wave = dir.x * 5.2 + sin(dir.z * 5.0 + uTime * 0.16) * 1.25;",
+  "  float curtainY = 0.27 + 0.075 * sin(wave);",
+  "  float band = 1.0 - smoothstep(0.0, 0.19, abs(dir.y - curtainY));",
+  "  float folds = 0.35 + 0.65 * (0.5 + 0.5 * sin(dir.x * 17.0 + dir.z * 9.0 + uTime * 0.32));",
+  "  vec3 aurora = mix(vec3(0.04, 0.78, 0.55), vec3(0.34, 0.28, 0.88), 0.5 + 0.5 * sin(wave * 0.7));",
+  "  sky += aurora * band * folds * 0.42;",
+  "  float haze = exp(-abs(dir.y + 0.025) * 12.0) * 0.10;",
+  "  sky += vec3(0.16, 0.25, 0.38) * haze;",
+  "  gl_FragColor = vec4(sky, 1.0);",
+  "}"
+].join("\n");
+const skyDome = new THREE.Mesh(
+  new THREE.SphereGeometry(900, 48, 24),
+  new THREE.ShaderMaterial({ uniforms: skyUniforms, vertexShader: skyVertexShader, fragmentShader: skyFragmentShader, side: THREE.BackSide, depthWrite: false, fog: false })
+);
+skyDome.frustumCulled = false;
+skyDome.renderOrder = -10;
+scene.add(skyDome);
+
+// Звёзды на верхней полусфере
+const starPositions = new Float32Array(1800 * 3);
+const starRng = rng(0x51A7F00D);
+for (let i = 0; i < 1800; i++) {
+  const y = 0.035 + starRng() * 0.965;
+  const a = starRng() * Math.PI * 2;
+  const ring = Math.sqrt(1 - y * y) * 780;
+  starPositions[i * 3] = Math.cos(a) * ring;
+  starPositions[i * 3 + 1] = y * 780;
+  starPositions[i * 3 + 2] = Math.sin(a) * ring;
+}
+const starGeometry = new THREE.BufferGeometry();
+starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+const starMaterial = new THREE.PointsMaterial({ color: 0xddeaff, size: 1.65, transparent: true, opacity: 0.78, depthWrite: false, sizeAttenuation: true });
+const stars = new THREE.Points(starGeometry, starMaterial);
+stars.frustumCulled = false;
+scene.add(stars);
+
+// Луна и мягкий ореол
+const moon = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.MeshBasicMaterial({ color: 0xf2e9d2 }));
+moon.position.set(-245, 185, -365);
+scene.add(moon);
+const moonHalo = new THREE.Mesh(new THREE.SphereGeometry(18, 24, 16), new THREE.MeshBasicMaterial({ color: 0x9eb9ed, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false }));
+moonHalo.position.copy(moon.position);
+scene.add(moonHalo);
+
+// Тонкие лучи сквозь кроны
+const lightRays = new THREE.Group();
+for (let i = 0; i < 7; i++) {
+  const ray = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 4.2 + (i % 3), 38 + (i % 2) * 8, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: i % 2 ? 0x8be8c7 : 0xb1a5ff, transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+  );
+  ray.position.set((i - 3) * 11, 23 + (i % 2) * 5, -12 + (i % 3) * 13);
+  ray.rotation.z = (i - 3) * 0.035;
+  ray.rotation.x = (i % 2 ? 1 : -1) * 0.08;
+  lightRays.add(ray);
+}
+scene.add(lightRays);
+
 // свечение: яркие места (светящиеся листья и частицы) растекаются светом; если эффект не загрузился, лес рисуется как обычно
 let composer = null;
 try {
@@ -559,16 +637,85 @@ controls.autoRotateSpeed = 0.6;
 controls.listenToKeyEvents(window);     // стрелки двигают лес
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x224433, 1.0));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+scene.add(new THREE.HemisphereLight(0xc9d9ff, 0x183a36, 0.88));
+const sun = new THREE.DirectionalLight(0xe4ddff, 0.82);
 sun.position.set(20, 40, 20);
 scene.add(sun);
-const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshStandardMaterial({ color: 0x1d3a31, roughness: 1 }));
+const moonLight = new THREE.DirectionalLight(0x9eb9ed, 0.48);
+moonLight.position.copy(moon.position);
+scene.add(moonLight);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshStandardMaterial({ color: 0x172f2b, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
+// Подлесок: светящийся мох, грибы и цветы (InstancedMesh — несколько вызовов отрисовки)
+const floorNature = new THREE.Group();
+scene.add(floorNature);
+const natureMossGeo = new THREE.SphereGeometry(1, 8, 5);
+const natureStemGeo = new THREE.CylinderGeometry(0.065, 0.09, 0.38, 7);
+const natureCapGeo = new THREE.SphereGeometry(1, 10, 7);
+const natureFlowerStemGeo = new THREE.CylinderGeometry(0.025, 0.04, 0.48, 6);
+const natureFlowerGeo = new THREE.OctahedronGeometry(0.13, 0);
+const natureMossMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x176b45, emissiveIntensity: 0.85, roughness: 0.9 });
+const natureStemMat = new THREE.MeshStandardMaterial({ color: 0xc3e6c8, emissive: 0x174c43, emissiveIntensity: 0.22, roughness: 0.8 });
+const natureCapMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x542c86, emissiveIntensity: 1.05, roughness: 0.55 });
+const natureFlowerStemMat = new THREE.MeshStandardMaterial({ color: 0x9acb9e, roughness: 0.9 });
+const natureFlowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x247f9a, emissiveIntensity: 1.2, roughness: 0.55 });
+const natureDummy = new THREE.Object3D();
+function placeNature(mesh, index, x, y, z, sx, sy, sz, rotation, color) {
+  natureDummy.position.set(x, y, z);
+  natureDummy.rotation.set(0, rotation, 0);
+  natureDummy.scale.set(sx, sy, sz);
+  natureDummy.updateMatrix();
+  mesh.setMatrixAt(index, natureDummy.matrix);
+  if (color) mesh.setColorAt(index, new THREE.Color(color));
+}
+function rebuildFloorNature(radius) {
+  for (const child of [...floorNature.children]) {
+    floorNature.remove(child);
+    if (child.isInstancedMesh) child.dispose();
+  }
+  const rr = rng(0xD0050A);
+  const moss = new THREE.InstancedMesh(natureMossGeo, natureMossMat, 150);
+  const mushroomStems = new THREE.InstancedMesh(natureStemGeo, natureStemMat, 52);
+  const mushroomCaps = new THREE.InstancedMesh(natureCapGeo, natureCapMat, 52);
+  const flowerStems = new THREE.InstancedMesh(natureFlowerStemGeo, natureFlowerStemMat, 92);
+  const flowerHeads = new THREE.InstancedMesh(natureFlowerGeo, natureFlowerMat, 92);
+  for (let i = 0; i < 150; i++) {
+    const a = rr() * Math.PI * 2, r = radius * (0.12 + 0.82 * Math.sqrt(rr()));
+    placeNature(moss, i, Math.cos(a) * r, 0.025, Math.sin(a) * r, 0.7 + rr() * 0.9, 0.025, 0.42 + rr() * 0.35, a);
+  }
+  for (let i = 0; i < 52; i++) {
+    const a = rr() * Math.PI * 2, r = radius * (0.1 + 0.84 * Math.sqrt(rr()));
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const hue = [0x9b79d8, 0x78c6b7, 0xd98cb9, 0xb9a7ef][i % 4];
+    placeNature(mushroomStems, i, x, 0.19, z, 1, 1, 1, a);
+    placeNature(mushroomCaps, i, x, 0.42, z, 0.28, 0.17, 0.28, a, hue);
+  }
+  for (let i = 0; i < 92; i++) {
+    const a = rr() * Math.PI * 2, r = radius * (0.12 + 0.82 * Math.sqrt(rr()));
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const hue = [0x8de4d0, 0xe9a9d2, 0xa9b8ff, 0xf0d58c][i % 4];
+    placeNature(flowerStems, i, x, 0.24, z, 1, 1, 1, a);
+    placeNature(flowerHeads, i, x, 0.5, z, 1, 1, 1, a, hue);
+  }
+  floorNature.add(moss, mushroomStems, mushroomCaps, flowerStems, flowerHeads);
+  for (const mesh of floorNature.children) {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+}
+
 const songs = new Map();
-const selected = new Set(); // название → { name, plays, mood, group, species }
+const selected = new Set();
+let activeSongName = null;
+function setActiveSong(name) {
+  activeSongName = name;
+  for (const [songName, song] of songs) {
+    const ring = song.group.userData.activeRing;
+    if (ring) ring.visible = songName === activeSongName;
+  }
+} // название → { name, plays, mood, group, species }
 
 function setSong(name, plays, mood, doLayout = true) {
   const old = songs.get(name);
@@ -578,7 +725,7 @@ function setSong(name, plays, mood, doLayout = true) {
     old.group.traverse(o => {
       if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose();
       if (o.isInstancedMesh) o.dispose();
-      if (o.isPoints || o === old.group.userData.ring) o.material.dispose();
+      if (o.isPoints || o === old.group.userData.ring || o === old.group.userData.activeRing) o.material.dispose();
     });
   }
   const { group, species, extent, height } = buildTree(name, plays, mood);
@@ -589,8 +736,15 @@ function setSong(name, plays, mood, doLayout = true) {
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
   ring.visible = selected.has(name);
   group.add(ring);
+  const activeRing = new THREE.Mesh(new THREE.RingGeometry(R * 1.04, R * 1.13, 48),
+    new THREE.MeshBasicMaterial({ color: 0x78f2dc, side: THREE.DoubleSide, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }));
+  activeRing.rotation.x = -Math.PI / 2;
+  activeRing.position.y = 0.075;
+  activeRing.visible = activeSongName === name;
+  group.add(activeRing);
   group.userData.name = name;
   group.userData.ring = ring;
+  group.userData.activeRing = activeRing;
   group.userData.leaves = group.children.find(o => o.isInstancedMesh) || null;
   scene.add(group);
   songs.set(name, { name, plays, mood, group, species, extent, height });
@@ -654,6 +808,7 @@ function layout() {
     s.group.position.set(x, 0, z);
   });
   forestR = R;
+  rebuildFloorNature(R + 8);
   // земля и туман растут вместе с лесом
   const k = Math.max(1, (R + 20) / 60);
   ground.scale.set(k, k, 1);
@@ -742,6 +897,21 @@ function updateLOD() {
   }
 }
 
+function animateAtmosphere(t) {
+  skyUniforms.uTime.value = t;
+  starMaterial.opacity = 0.66 + 0.12 * Math.sin(t * 0.37);
+  lightRays.children.forEach((ray, i) => {
+    ray.material.opacity = 0.018 + 0.022 * (0.5 + 0.5 * Math.sin(t * 0.22 + i * 0.9));
+  });
+  for (const song of songs.values()) {
+    const ring = song.group.userData.activeRing;
+    if (!ring || !ring.visible) continue;
+    const pulse = 0.94 + 0.08 * Math.sin(t * 2.8);
+    ring.scale.setScalar(pulse);
+    ring.material.opacity = 0.52 + 0.22 * (0.5 + 0.5 * Math.sin(t * 3.2));
+  }
+}
+
 const clock = new THREE.Clock();
 let frameN = 0;
 function loop() {
@@ -751,6 +921,7 @@ function loop() {
   stepFly(performance.now());
   controls.update();
   animatePoints(clock.elapsedTime);
+  animateAtmosphere(clock.elapsedTime);
   if (frameN++ % 20 === 0) updateLOD();
   if (composer) composer.render(); else renderer.render(scene, camera);
 }
@@ -780,6 +951,20 @@ window.addEventListener('message', (e) => {
   const d = e.data || {};
   if (d.type === 'upsert') setSong(d.name, d.plays, d.mood);
   if (d.type === 'bulk') { for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); fitCamera(true); }
+  if (d.type === 'now-playing') {
+    if (d.state === 'paused' || !d.name) {
+      setActiveSong(null);
+    } else {
+      const name = String(d.name).trim();
+      if (name) {
+        const plays = Math.max(0, Math.floor(Number(d.plays) || 0));
+        const existing = songs.get(name);
+        if (!existing) setSong(name, plays, d.mood || 'energetic');
+        else if (existing.plays < plays) setSong(name, plays, d.mood || existing.mood);
+        setActiveSong(name);
+      }
+    }
+  }
 });
 if (embed) parent.postMessage({ type: 'ready' }, '*');
 

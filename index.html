@@ -93,12 +93,33 @@
     const forestFrame = document.getElementById('forest3d');
     const moods = JSON.parse(localStorage.getItem('duoMoods') || '{}');
     let forestReady = false;
+    let activeForestTrack = null;
     function sendForest(msg) { if (forestReady) forestFrame.contentWindow.postMessage(msg, '*'); }
     function sendAll() {
       sendForest({ type: 'bulk', items: Object.keys(counts).map(n => ({ name: n, plays: counts[n] || 0, mood: moods[n] || 'energetic' })) });
+      if (activeForestTrack) {
+        activeForestTrack.plays = counts[activeForestTrack.name] || activeForestTrack.plays || 0;
+        sendForest(activeForestTrack);
+      }
     }
     window.addEventListener('message', (e) => {
-      if (e.source === window.parent && e.origin === location.origin && e.data?.type === 'duosound:stats-updated') { loadCounts(); return; }
+      if (e.source === window.parent && e.origin === location.origin) {
+        if (e.data?.type === 'duosound:stats-updated') { loadCounts(); return; }
+        if (e.data?.type === 'duosound:track') {
+          const title = String(e.data.title || '').trim();
+          const name = e.data.source === 'youtube' && e.data.artist ? title + ' — ' + e.data.artist : title;
+          if (name) {
+            activeForestTrack = { type: 'now-playing', name, plays: counts[name] || 0, mood: moods[name] || 'energetic' };
+            sendForest(activeForestTrack);
+          }
+          return;
+        }
+        if (e.data?.type === 'duosound:state' && e.data.state === 'paused') {
+          activeForestTrack = null;
+          sendForest({ type: 'now-playing', state: 'paused' });
+          return;
+        }
+      }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'ready') { forestReady = true; sendAll(); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'change') { saveManual(e.data.name, e.data.plays); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'fs') {
