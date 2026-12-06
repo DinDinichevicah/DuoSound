@@ -21,7 +21,7 @@
     .side-note strong{display:block;color:var(--accent2);font-size:12px;margin-bottom:4px}
     main{min-width:0;min-height:0;display:flex;flex-direction:column;background:radial-gradient(ellipse at 70% -30%,#30263c 0,transparent 45%),var(--bg)}
     .topbar{height:68px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 26px;border-bottom:1px solid var(--line);background:#101116cc;backdrop-filter:blur(16px)}
-    .section-name{font-size:16px;font-weight:700}.hint{font-size:12px;color:var(--muted)}
+    .section-name{font-size:16px;font-weight:700}.hint{font-size:12px;color:var(--muted)}.account-status{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted)}.account-status button{border:1px solid var(--line);border-radius:9px;padding:7px 11px;background:var(--panel2);color:var(--text);font-size:12px}.account-status button.primary{background:var(--accent);color:#17131d;border:0;font-weight:700}
     .content{position:relative;flex:1;min-height:0}.view{position:absolute;inset:0;display:none}.view.active{display:block}
     .view iframe{width:100%;height:100%;border:0;background:var(--bg)}
     .playerbar{grid-column:2;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 24px;border-top:1px solid var(--line);background:#171922}
@@ -50,7 +50,7 @@
       <div class="side-note"><strong>Одна вселенная</strong>Локальные треки, YouTube и твой 3D-лес постепенно объединяются в одну систему.</div>
     </aside>
     <main>
-      <header class="topbar"><div class="section-name" id="sectionName">Музыка и лес</div><div class="hint">DuoSound · unified workspace</div></header>
+      <header class="topbar"><div class="section-name" id="sectionName">Музыка и лес</div><div class="account-status" id="accountStatus" aria-live="polite">Проверяем профиль…</div></header>
       <div class="content">
         <section class="view active" id="forestView" aria-label="Твой музыкальный лес">
           <iframe id="forestFrame" src="/index.html?section=forest" title="Музыкальный лес" allow="fullscreen" allowfullscreen></iframe>
@@ -73,9 +73,42 @@
   <script>
     (function(){
       const avatarTrigger = document.getElementById('avatarTrigger');
-      fetch('/api/account', { credentials:'include' }).then(response => response.ok ? response.json() : null).then(account => {
-        if (account && account.picture && avatarTrigger) avatarTrigger.innerHTML = '<img class="avatar-photo" src="' + String(account.picture).replace(/["<>]/g, '') + '" alt="Аватар профиля">';
-      }).catch(() => {});
+      const accountStatus = document.getElementById('accountStatus');
+      async function refreshAccountStatus(){
+        if(!accountStatus) return;
+        accountStatus.replaceChildren();
+        try{
+          const response=await fetch('/api/account',{credentials:'include',cache:'no-store'});
+          if(!response.ok) throw new Error('not_signed_in');
+          const account=await response.json();
+          const label=document.createElement('span');
+          label.textContent='Вошёл: '+(account.name||account.email||'Google');
+          accountStatus.appendChild(label);
+          if(account.picture&&avatarTrigger){
+            const photo=document.createElement('img');
+            photo.className='avatar-photo';photo.src=account.picture;photo.alt='Аватар профиля';
+            avatarTrigger.replaceChildren(photo);
+          }
+          const logout=document.createElement('button');
+          logout.type='button';logout.textContent='Выйти';
+          logout.addEventListener('click',async()=>{
+            logout.disabled=true;
+            try{
+              const result=await fetch('/auth/logout',{method:'POST',credentials:'include'});
+              if(!result.ok) throw new Error('HTTP '+result.status);
+              if(avatarTrigger) avatarTrigger.innerHTML='<span class="avatar-mark">D</span>';
+              await refreshAccountStatus();
+            }catch(error){label.textContent='Не удалось выйти: '+error.message;logout.disabled=false;}
+          });
+          accountStatus.appendChild(logout);
+        }catch(_){
+          const label=document.createElement('span');label.textContent='Не выполнен вход';
+          const login=document.createElement('button');login.type='button';login.className='primary';login.textContent='Войти через Google';
+          login.addEventListener('click',()=>{window.location.assign('/auth/google');});
+          accountStatus.append(label,login);
+        }
+      }
+      refreshAccountStatus();
       const buttons = Array.from(document.querySelectorAll('[data-view]'));
       const views = {forest:document.getElementById('forestView'),youtube:document.getElementById('youtubeView'),local:document.getElementById('localView')};
       const titles = {forest:'Лес',youtube:'YouTube',local:'Локальные песни'};
