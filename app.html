@@ -79,9 +79,48 @@
       let initial='music';
       try{const saved=sessionStorage.getItem('duosound.activeView');if(saved&&views[saved])initial=saved}catch(_){}
       activate(initial);
+      const musicCore = window.DuoMusicCore;
+      const musicFrame = document.getElementById('musicFrame');
+      const youtubeFrame = document.getElementById('youtubeFrame');
+      const titleNode = document.querySelector('.player-meta strong');
+      const subtitleNode = document.querySelector('.player-meta span');
+      const hintNode = document.getElementById('playbackHint');
+      function sendTo(source, message) {
+        const frame = source === 'local' ? musicFrame : youtubeFrame;
+        if (frame && frame.contentWindow) frame.contentWindow.postMessage(message, location.origin);
+      }
+      function pauseOther(source) {
+        sendTo(source === 'local' ? 'youtube' : 'local', { type: 'duosound:pause', source });
+      }
+      if (musicCore) {
+        musicCore.subscribe('trackchange', event => {
+          const track = event.detail.track;
+          titleNode.textContent = track.title;
+          subtitleNode.textContent = track.artist || (track.source === 'local' ? 'Локальный файл' : 'YouTube');
+        });
+        musicCore.subscribe('play', () => { hintNode.textContent = 'Воспроизведение'; });
+        musicCore.subscribe('pause', () => { hintNode.textContent = 'Пауза'; });
+        musicCore.subscribe('progress', event => {
+          const p = event.detail;
+          hintNode.textContent = p.duration ? Math.floor(p.position) + ' / ' + Math.floor(p.duration) + ' сек' : 'Воспроизведение';
+        });
+      }
       window.addEventListener('message',event=>{
-        if(event.origin!==location.origin)return;
-        if(event.data&&event.data.type==='duosound:navigate'&&views[event.data.view])activate(event.data.view);
+        if(event.origin!==location.origin || !event.data)return;
+        const data=event.data;
+        if(data.type==='duosound:navigate'&&views[data.view])activate(data.view);
+        if(data.type==='duosound:track'){
+          pauseOther(data.source);
+          const track={source:data.source,id:String(data.id),title:data.title||'Без названия',artist:data.artist||'',duration:0,metadata:{}};
+          try{
+            if(musicCore){
+              musicCore.registerAdapter(data.source,{play:async()=>{},pause:async()=>{},resume:async()=>{}});
+              musicCore.playTrack(track).catch(()=>{});
+            }
+          }catch(error){hintNode.textContent='Не удалось синхронизировать трек';}
+        }
+        if(data.type==='duosound:state'&&musicCore)musicCore.setPlaybackState(data.state==='playing'?'playing':'paused',{source:data.source});
+        if(data.type==='duosound:progress'&&musicCore)musicCore.updateProgress(data.position,data.duration);
       });
     })();
   </script>
