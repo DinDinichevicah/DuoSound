@@ -967,7 +967,7 @@ app.post('/plays', requireSession, async (req, res) => {
        SELECT $1, $2, $3, $4, false, $5, $6
        WHERE NOT EXISTS (
          SELECT 1 FROM plays
-         WHERE google_id = $6 AND track = $1 AND started_at > now() - interval '30 seconds'
+         WHERE google_id = $6 AND track = $1 AND created_at > now() - interval '30 seconds'
        )
        ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING
        RETURNING id`,
