@@ -132,7 +132,10 @@
         if(event.origin!==location.origin || !event.data)return;
         const data=event.data;
         if(data.type==='duosound:navigate'&&views[data.view])activate(data.view);
-        if(data.type==='duosound:stats-updated'){const forest=document.getElementById('forestFrame');if(forest&&forest.contentWindow)forest.contentWindow.postMessage(data,location.origin);}
+        if(data.type==='duosound:stats-updated'||data.type==='duosound:track'||data.type==='duosound:state'){
+          const forest=document.getElementById('forestFrame');
+          if(forest&&forest.contentWindow)forest.contentWindow.postMessage(data,location.origin);
+        }
         if(data.type==='duosound:track'){
           activeSource=data.source; playbackState='playing'; updateToggle();
           pauseOther(data.source);
