@@ -98,6 +98,7 @@
       sendForest({ type: 'bulk', items: Object.keys(counts).map(n => ({ name: n, plays: counts[n] || 0, mood: moods[n] || 'energetic' })) });
     }
     window.addEventListener('message', (e) => {
+      if (e.source === window.parent && e.origin === location.origin && e.data?.type === 'duosound:stats-updated') { loadCounts(); return; }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'ready') { forestReady = true; sendAll(); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'change') { saveManual(e.data.name, e.data.plays); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'fs') {
