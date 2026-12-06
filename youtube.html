@@ -180,6 +180,29 @@
     let pendingYoutubeAction = null;
     let youtubeSession = null;
     let youtubeTimer = null;
+    function submitYoutubeSession(session, finished = false) {
+      if (!session || session.reported || session.reporting) return;
+      if (session.seconds < 30 && !finished) return;
+      session.reporting = true;
+      fetch(API + '/plays', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          track: session.title, artist: session.channel || 'YouTube',
+          started_at: new Date(session.startedAt).toISOString(),
+          seconds_played: Math.round(session.seconds), finished: Boolean(finished)
+        })
+      }).then(async response => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || payload.error || ('HTTP ' + response.status));
+        session.reported = true;
+        window.parent.postMessage({ type: 'duosound:stats-updated', source: 'youtube' }, location.origin);
+        status('Прослушивание сохранено: ' + session.title + ' · ' + Math.round(session.seconds) + ' сек.');
+      }).catch(error => {
+        session.reporting = false;
+        status('Не удалось сохранить YouTube-прослушивание: ' + error.message + '. Повторю попытку автоматически.');
+      });
+    }
     function finishYoutubeSession(finished = false) {
       if (!youtubeSession) return;
       const session = youtubeSession;
@@ -189,20 +212,7 @@
         session.seconds += (Date.now() - session.playingSince) / 1000;
         session.playingSince = 0;
       }
-      if (session.reported || (session.seconds < 30 && !finished)) return;
-      session.reported = true;
-      fetch(API + '/plays', {
-        method: 'POST', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          track: session.title, artist: session.channel || 'YouTube',
-          started_at: new Date(session.startedAt).toISOString(),
-          seconds_played: Math.round(session.seconds), finished: Boolean(finished)
-        })
-      }).then(response => {
-        if (response.ok) window.parent.postMessage({ type: 'duosound:stats-updated', source: 'youtube' }, location.origin);
-        else status('YouTube играет, но статистика не сохранилась (HTTP ' + response.status + ').');
-      }).catch(error => status('Не удалось сохранить прослушивание YouTube: ' + error.message));
+      submitYoutubeSession(session, finished);
     }
     function beginYoutubeSession() {
       if (!ytPlayer || !ytPlayer.getVideoData) return;
@@ -228,17 +238,8 @@
             const now = Date.now();
             youtubeSession.seconds += (now - youtubeSession.playingSince) / 1000;
             youtubeSession.playingSince = now;
-            if (youtubeSession.seconds >= 30 && !youtubeSession.reported) {
-              const session = youtubeSession;
-              session.reported = true;
-              fetch(API + '/plays', {
-                method: 'POST', credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ track: session.title, artist: session.channel, started_at: new Date(session.startedAt).toISOString(), seconds_played: Math.round(session.seconds), finished: false })
-              }).then(response => {
-                if (response.ok) window.parent.postMessage({ type: 'duosound:stats-updated', source: 'youtube' }, location.origin);
-                else status('Не удалось сохранить прослушивание YouTube (HTTP ' + response.status + ').');
-              }).catch(error => status('Ошибка статистики YouTube: ' + error.message));
+            if (youtubeSession.seconds >= 30 && !youtubeSession.reported && !youtubeSession.reporting) {
+              submitYoutubeSession(youtubeSession, false);
             }
           }, 1000);
         }
