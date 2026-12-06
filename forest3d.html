@@ -958,8 +958,9 @@ $('add').onclick = () => {
 const embed = new URLSearchParams(location.search).has('embed');
 if (embed) $('ui').style.display = 'none';
 window.addEventListener('message', (e) => {
+  if (e.source !== parent || e.origin !== location.origin) return;
   const d = e.data || {};
-  if (d.type === 'upsert') setSong(d.name, d.plays, d.mood);
+  if (d.type === 'upsert' && !embed) setSong(d.name, d.plays, d.mood);
   if (d.type === 'bulk') { remoteForestMode = Boolean(d.remote); $('bar').style.display = remoteForestMode ? 'none' : ''; $('ui').style.display = embed || remoteForestMode ? 'none' : 'flex'; for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); fitCamera(true); }
   if (d.type === 'now-playing') {
     if (d.state === 'paused' || !d.name) {
