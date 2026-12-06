@@ -61,7 +61,9 @@ const LIANA_EVERY = 10;         // одна лиана на 10 прослуши�
 const FIREFLY_EVERY = 10;       // после 1000 прослушиваний: один светлячок на 10 прослушиваний
 const SMALL_FROM = 30;          // деревья до 30 прослушиваний могут стоять под большими
 const SATURATION = 30;          // чем меньше, тем быстрее дерево толстеет: на 50 прослушиваниях уже ~80% размера и толщины
-const MAX_CLUMPS = 90;          // облачков листвы на дерево (дополнительная геометрия ради красоты)
+const MAX_CLUMPS = 90;
+const LEAVES_PER_BRANCH = 8;    // мелких листьев на каждую ветку (то есть на каждое прослушивание)
+const MAX_LEAVES = 8000;        // листьев на одно дерево не больше          // облачков листвы на дерево (дополнительная геометрия ради красоты)
 
 // рост от 0 до 1: быстро в начале и почти не меняется после ~100 прослушиваний
 const growth = (plays) => 1 - Math.exp(-plays / SATURATION);
@@ -172,8 +174,11 @@ function tube(T, pts, radii, color, sides, cap) {
   }
 }
 
+let CL = null;   // список облачков текущего дерева (для мелких листьев)
+
 // облачко листвы: икосаэдр со сдвинутыми вершинами; общие вершины двигаются одинаково, поэтому граней без щелей
 function clump(T, c, rad, color, sx, sy, sz2, rr) {
+  if (CL) CL.push({ c: c.slice(), rad, color, sx, sy, sz: sz2 });
   const jit = ICO_V.map(() => 0.8 + 0.4 * rr());
   const V = ICO_V.map((v, i) => [c[0] + v[0] * rad * sx * jit[i], c[1] + v[1] * rad * sy * jit[i], c[2] + v[2] * rad * sz2 * jit[i]]);
   for (const [a, b, d] of ICO_F) {
@@ -183,11 +188,53 @@ function clump(T, c, rad, color, sx, sy, sz2, rr) {
   }
 }
 
+// мелкий лист: ромб из двух треугольников; тысячи копий рисуются одним вызовом (instancing)
+const LEAF_GEO = (() => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.5, 0, 0.35, 0, 0, 0, -0.5, 0, 0, 0.5, 0, 0, -0.5, 0, -0.35, 0, 0], 3));
+  g.computeVertexNormals();
+  return g;
+})();
+const LEAF_INST_MAT = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.8, side: THREE.DoubleSide });
+const _dummy = new THREE.Object3D();
+const _col = new THREE.Color();
+
+// листья ложатся на поверхность облачков; порядок по кругу, поэтому первые N листьев равномерно покрывают крону (нужно для упрощения вдали)
+function leafCloud(clumps, nLeaves, seed, leafSize) {
+  if (!nLeaves || !clumps.length) return null;
+  const rl = rng(seed ^ 0x2468ace);
+  const inst = new THREE.InstancedMesh(LEAF_GEO, LEAF_INST_MAT, nLeaves);
+  const per = Math.ceil(nLeaves / clumps.length);
+  let idx = 0;
+  for (let m = 0; m < per && idx < nLeaves; m++) {
+    for (let j = 0; j < clumps.length && idx < nLeaves; j++) {
+      const k = clumps[j];
+      const u = rl() * 2 - 1, a = rl() * Math.PI * 2, sq = Math.sqrt(1 - u * u), f = 0.95 + 0.35 * rl();
+      _dummy.position.set(k.c[0] + Math.cos(a) * sq * k.rad * k.sx * f, k.c[1] + u * k.rad * k.sy * f, k.c[2] + Math.sin(a) * sq * k.rad * k.sz * f);
+      _dummy.rotation.set(rl() * 6.28, rl() * 6.28, rl() * 6.28);
+      const sc = leafSize * (0.7 + 0.6 * rl());
+      _dummy.scale.set(sc, sc, sc);
+      _dummy.updateMatrix();
+      inst.setMatrixAt(idx, _dummy.matrix);
+      _col.copy(k.color).offsetHSL((rl() - 0.5) * 0.05, 0, (rl() - 0.5) * 0.14 + u * 0.05);
+      if (rl() < 0.12) _col.multiplyScalar(2.4);   // каждый восьмой лист светится (ярче 1: его подхватит эффект свечения)
+      inst.setColorAt(idx, _col);
+      idx++;
+    }
+  }
+  inst.instanceMatrix.needsUpdate = true;
+  inst.instanceColor.needsUpdate = true;
+  inst.userData.sharedGeo = true;
+  inst.userData.total = nLeaves;
+  return inst;
+}
+
 // ================= ПОСТРОЕНИЕ ДЕРЕВА =================
 function buildTree(name, plays, mood) {
   const seed = hash(name);
   // отдельные генераторы: структура и каждая ветка не зависят от числа прослушиваний,
   // поэтому при росте дерево достраивается, а не меняется целиком
+  CL = [];
   const rs = rng(seed ^ 0x1234567);
   const rb = rng(seed ^ 0x7654321);
   const sp = SPECIES[seed % SPECIES.length];
@@ -359,14 +406,17 @@ function buildTree(name, plays, mood) {
   const group = new THREE.Group();
   group.add(new THREE.Mesh(geom, MAT));
   group.add(new THREE.Mesh(leafGeom, LEAF_MAT));
+  const clumpList = CL; CL = null;
+  const leaves = leafCloud(clumpList, Math.min(MAX_LEAVES, nB * LEAVES_PER_BRANCH), seed, 0.2 + 0.12 * sz);
+  if (leaves) group.add(leaves);
 
   // ---- частицы (до 1000) или светлячки (после 1000, по одному на 10, максимум 500)
   const crownY = H * 0.85;
   const nP = plays <= MAX_PARTICLES ? plays : 0;
   const rp = rng(seed ^ 0x5555);
-  if (nP) group.add(makePoints(nP, crown, crownY, M.particle, 0.08, rp, 'p'));
+  if (nP) group.add(makePoints(nP, crown, crownY, M.particle, 0.16, rp, 'p'));
   const nF = plays > MAX_PARTICLES ? Math.min(Math.floor(plays / FIREFLY_EVERY), MAX_FIREFLIES) : 0;
-  if (nF) group.add(makePoints(nF, crown * 1.3, crownY, 0xd9ff66, 0.14, rp, 'f'));
+  if (nF) group.add(makePoints(nF, crown * 1.3, crownY, 0xd9ff66, 0.3, rp, 'f'));
 
   return { group, species: sp.name };
 }
@@ -384,7 +434,8 @@ function makePoints(n, R, cy, color, size, r, kind) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(arr, 3));
-  const p = new THREE.Points(g, new THREE.PointsMaterial({ color, size, transparent: true, opacity: 0.9 }));
+  const glow = new THREE.Color(color).multiplyScalar(kind === 'f' ? 3.0 : 2.2);   // ярче 1: частицы светятся
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color: glow, size, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
   p.userData = { base, phase, kind };
   return p;
 }
@@ -399,6 +450,23 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
+// свечение: яркие места (светящиеся листья и частицы) растекаются светом; если эффект не загрузился, лес рисуется как обычно
+let composer = null;
+try {
+  const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
+    import('three/addons/postprocessing/EffectComposer.js'),
+    import('three/addons/postprocessing/RenderPass.js'),
+    import('three/addons/postprocessing/UnrealBloomPass.js'),
+    import('three/addons/postprocessing/OutputPass.js'),
+  ]);
+  composer = new EffectComposer(renderer);
+  composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  composer.setSize(innerWidth, innerHeight);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.9, 0.55, 1.0));
+  composer.addPass(new OutputPass());
+} catch (e) { console.warn('Свечение недоступно:', e); }
+
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 4, 0);
 controls.update();
@@ -419,7 +487,11 @@ function setSong(name, plays, mood, doLayout = true) {
   if (old) {
     scene.remove(old.group);
     // освобождаем память старого дерева (важно при росте удержанием)
-    old.group.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isPoints || o === old.group.userData.ring) o.material.dispose(); });
+    old.group.traverse(o => {
+      if (o.geometry && !o.userData.sharedGeo) o.geometry.dispose();
+      if (o.isInstancedMesh) o.dispose();
+      if (o.isPoints || o === old.group.userData.ring) o.material.dispose();
+    });
   }
   const { group, species } = buildTree(name, plays, mood);
   if (old) group.position.copy(old.group.position);
@@ -431,6 +503,7 @@ function setSong(name, plays, mood, doLayout = true) {
   group.add(ring);
   group.userData.name = name;
   group.userData.ring = ring;
+  group.userData.leaves = group.children.find(o => o.isInstancedMesh) || null;
   scene.add(group);
   songs.set(name, { name, plays, mood, group, species });
   if (doLayout) layout();
@@ -529,12 +602,25 @@ function animatePoints(t) {
   }
 }
 
+// вдали у деревьев рисуется меньше листьев: так лес с тысячами листьев не тормозит
+function updateLOD() {
+  for (const s of songs.values()) {
+    const inst = s.group.userData.leaves;
+    if (!inst) continue;
+    const d = camera.position.distanceTo(s.group.position);
+    const k = Math.min(1, Math.max(0.15, 1 - (d - 45) / 130));
+    inst.count = Math.max(1, Math.floor(inst.userData.total * k));
+  }
+}
+
 const clock = new THREE.Clock();
+let frameN = 0;
 function loop() {
   requestAnimationFrame(loop);
   controls.update();
   animatePoints(clock.getElapsedTime());
-  renderer.render(scene, camera);
+  if (frameN++ % 20 === 0) updateLOD();
+  if (composer) composer.render(); else renderer.render(scene, camera);
 }
 loop();
 
@@ -542,6 +628,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  if (composer) composer.setSize(innerWidth, innerHeight);
 });
 
 // ================= ИНТЕРФЕЙС =================
