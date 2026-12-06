@@ -41,7 +41,7 @@
             </select>
           </label></div>
         <div class="urlbar"><input id="videoUrl" placeholder="Вставь ссылку на YouTube-видео или плейлист"><button class="primary" id="openUrlBtn">Открыть</button></div>
-        <h2 class="section-title">Сейчас популярно</h2><div class="grid" id="homeGrid"></div>
+        <h2 class="section-title" id="homeLabel">Сейчас популярно</h2><div class="grid" id="homeGrid"></div>
       </section>
       <section id="searchPage" class="hidden"><h1>Результаты поиска</h1><p class="muted" id="searchLabel"></p><div class="grid" id="searchGrid"></div></section>
       <section id="playlistsPage" class="hidden"><div class="hero"><div><h1>Мои плейлисты</h1><p class="muted">Плейлисты твоего YouTube-аккаунта.</p></div><button class="ghost" id="refreshPlaylists">Обновить</button></div><div class="playlist-grid" id="playlistsGrid"></div></section>
@@ -94,9 +94,11 @@
       }
     }
     $('regionSelect').addEventListener('change', async () => {
-      preferences.region = $('regionSelect').value;
+      const previousRegion = preferences.region || 'FI';
+      const nextPreferences = { ...preferences, region: $('regionSelect').value };
+      const saved = await savePreferences(nextPreferences);
+      if (!saved) $('regionSelect').value = previousRegion;
       $('homeLabel')?.replaceChildren(document.createTextNode('Популярное в ' + (regionNames[preferences.region] || preferences.region)));
-      await savePreferences();
       loadHome();
     });
     function renderMusicChannels() {
