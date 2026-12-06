@@ -27,7 +27,7 @@
     .playerbar{grid-column:2;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:12px 24px;border-top:1px solid var(--line);background:#171922}
     .player-meta{min-width:0}.player-meta strong{display:block;font-size:13px}.player-meta span{display:block;color:var(--muted);font-size:11px}
     .player-center{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}.player-controls{display:flex;align-items:center;gap:8px}.player-controls button{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:8px 12px}.player-controls button#togglePlayback{background:var(--accent);color:#17131d;font-weight:800;border:0}.player-controls button:disabled{opacity:.35;cursor:not-allowed}.pulse{width:7px;height:7px;border-radius:50%;background:var(--accent2);box-shadow:0 0 12px var(--accent2)}
-    .player-right{font-size:11px;color:var(--muted);text-align:right}
+    .player-right{font-size:11px;color:var(--muted);text-align:right}.player-expand{border:1px solid var(--line);border-radius:10px;padding:8px 11px;background:#282431;color:var(--text)}.playerbar{cursor:pointer}.playerbar button,.playerbar input{cursor:pointer}.player-modal{position:fixed;z-index:1000;inset:0;background:#08090deF;backdrop-filter:blur(18px);display:none;align-items:flex-end;justify-content:center;padding:24px}.player-modal.open{display:flex}.player-sheet{width:min(900px,100%);max-height:90vh;overflow:auto;border:1px solid #554366;border-radius:24px;background:linear-gradient(145deg,#262130,#151720);padding:24px;box-shadow:0 25px 100px #0009}.player-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.player-sheet h2{margin:8px 0}.player-sheet .large-controls{display:flex;justify-content:center;gap:12px;margin:18px}.player-sheet .large-controls button{border:1px solid var(--line);border-radius:14px;padding:12px 18px;background:#30283b;color:var(--text)}.player-progress{width:100%;accent-color:var(--accent)}.queue-items{display:grid;gap:8px;margin-top:12px}.queue-items .data-row{align-items:center}.tree-modal{position:fixed;z-index:1100;inset:0;display:none;align-items:center;justify-content:center;padding:18px;background:#05070bd9;backdrop-filter:blur(12px)}.tree-modal.open{display:flex}.tree-card{width:min(460px,100%);padding:24px;border:1px solid #5b4b70;border-radius:22px;background:linear-gradient(145deg,#282238,#171922);box-shadow:0 25px 90px #0009}.tree-card h2{margin:0 0 6px}.tree-card .tree-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:18px 0}.tree-card .tree-stat{padding:14px;border:1px solid var(--line);border-radius:12px;background:#171922}.tree-card .tree-stat b{display:block;font-size:21px}.activity-chart{width:100%;height:150px;display:block;margin:10px 0}.modal-actions{display:flex;gap:8px;flex-wrap:wrap}
     @media(max-width:760px){.app{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 58px 72px}aside{grid-row:2;grid-column:1;flex-direction:row;align-items:center;padding:5px 8px;border-right:0;border-top:1px solid var(--line);gap:8px}.brand,.side-note,.eyebrow,.account-menu{display:none}.nav{display:flex;justify-content:space-around;width:100%;gap:3px}.nav button{justify-content:center;flex-direction:column;gap:2px;padding:5px 3px;font-size:10px}.nav .ico{font-size:17px}.topbar{height:48px;padding:0 14px}.playerbar{grid-column:1;padding:9px 14px}.player-right{display:none}.player-center{font-size:11px}.dash-grid{grid-template-columns:1fr 1fr}.metric-grid{grid-template-columns:1fr 1fr}.data-view{padding:16px}}
     @media(max-width:430px){.player-center{display:none}.dash-grid{grid-template-columns:1fr}.welcome{padding:20px}}
   </style>
@@ -86,8 +86,11 @@
       <div class="player-meta"><strong id="nowPlayingTitle">Ничего не воспроизводится</strong><span id="nowPlayingArtist">Выбери трек в Музыке или YouTube</span></div>
       <div class="player-controls"><button type="button" id="previousTrack" title="Предыдущий трек">⏮</button><button type="button" id="togglePlayback" title="Воспроизвести или поставить на паузу">▶</button><button type="button" id="nextTrack" title="Следующий трек">⏭</button></div>
       <div class="player-center"><span class="pulse"></span><span id="playbackHint">Готов к воспроизведению</span></div>
+      <button class="player-expand" id="expandPlayer" type="button" aria-label="Развернуть плеер">⌃</button>
     </footer>
   </div>
+  <div class="player-modal" id="playerModal" aria-hidden="true"><div class="player-sheet"><div class="player-sheet-head"><span class="hint">DUOSOUND PLAYER</span><button class="player-expand" id="closePlayer" type="button">Закрыть ✕</button></div><h2 id="expandedTitle">Ничего не воспроизводится</h2><p class="hint" id="expandedArtist">Выбери музыку</p><input class="player-progress" id="playerSeek" type="range" min="0" max="1000" value="0" aria-label="Позиция воспроизведения"><div class="large-controls"><button id="expandedPrevious">⏮</button><button id="expandedToggle">▶</button><button id="expandedNext">⏭</button></div><h3>Очередь воспроизведения</h3><div class="queue-items" id="expandedQueue"><div class="data-row">Очередь пока пуста</div></div></div></div>
+  <div class="tree-modal" id="treeModal" aria-hidden="true"><div class="tree-card"><div class="player-sheet-head"><span class="hint">ТВОЁ МУЗЫКАЛЬНОЕ ДЕРЕВО</span><button class="player-expand" id="closeTree" type="button">✕</button></div><h2 id="treeTitle">Название песни</h2><p class="hint" id="treeArtist">Исполнитель</p><div class="tree-stats"><div class="tree-stat"><b id="treePlays">0</b><small>Прослушиваний</small></div><div class="tree-stat"><b id="treeTime">0 мин</b><small>Время прослушивания</small></div></div><h3>История роста</h3><svg class="activity-chart" id="treeHistory" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="История прослушиваний"></svg><div class="modal-actions"><button class="action" id="playTreeTrack">▶ Найти и включить</button><button class="action" id="openTreeStats">Вся статистика</button></div></div></div>
   <script src="/music-core.js"></script>
   <script>
     (function(){
@@ -186,6 +189,12 @@
         }catch(err){alert(err.message);}
       });
       buttons.forEach(button=>button.addEventListener('click',()=>{if(button.dataset.view==='insights')loadInsights();if(button.dataset.view==='friends')loadFriends();}));
+      async function openTreeCard(name,plays){
+        const parts=String(name||'').split(' — '),title=parts.shift()||name,artist=parts.join(' — ');
+        document.getElementById('treeTitle').textContent=title;document.getElementById('treeArtist').textContent=artist||'Исполнитель не указан';document.getElementById('treePlays').textContent=Number(plays||0).toLocaleString('ru-RU');document.getElementById('treeTime').textContent='…';
+        document.getElementById('treeHistory').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="16">Загружаем историю…</text>';treeModal.classList.add('open');
+        try{const r=await fetch('/api/insights',{credentials:'include'});if(!r.ok)throw new Error('Войди, чтобы увидеть подробную историю.');const d=await r.json();const track=(d.top_tracks||[]).find(t=>t.track===title&&(!artist||t.artist===artist));const sec=Number(track?.seconds_listened||0);document.getElementById('treeTime').textContent=sec>=3600?Math.floor(sec/3600)+' ч':Math.floor(sec/60)+' мин';const activity=d.activity||[];const values=activity.slice(-30).map(x=>Number(x.plays)||0);if(values.length){const max=Math.max(1,...values),pts=values.map((v,i)=>[20+i*(560/Math.max(1,values.length-1)),130-v/max*105]);document.getElementById('treeHistory').innerHTML='<polyline fill="none" stroke="#b995ed" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="'+pts.map(p=>p.join(',')).join(' ')+'"/><text x="20" y="146" fill="#a9a2b7" font-size="10">Последние '+values.length+' дней · все песни</text>';}else document.getElementById('treeHistory').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="16">История появится после прослушиваний</text>';}catch(e){document.getElementById('treeTime').textContent='—';document.getElementById('treeHistory').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="14">'+escapeText(e.message)+'</text>';}
+      }
       const musicCore = window.DuoMusicCore;
       const musicFrame = document.getElementById('localFrame');
       const forestFrame = document.getElementById('forestFrame');
@@ -195,6 +204,18 @@
       const toggleButton = document.getElementById('togglePlayback');
       let activeSource = null;
       let playbackState = 'paused';
+      let currentPosition=0,currentDuration=0,expandedQueue=[];
+      const playerModal=document.getElementById('playerModal'),treeModal=document.getElementById('treeModal');
+      function showPlayer(){playerModal.classList.add('open');playerModal.setAttribute('aria-hidden','false');}
+      function hidePlayer(){playerModal.classList.remove('open');playerModal.setAttribute('aria-hidden','true');}
+      document.getElementById('expandPlayer').addEventListener('click',showPlayer);document.getElementById('closePlayer').addEventListener('click',hidePlayer);playerModal.addEventListener('click',e=>{if(e.target===playerModal)hidePlayer();});
+      document.getElementById('expandedToggle').addEventListener('click',()=>command('toggle'));document.getElementById('expandedNext').addEventListener('click',()=>command('next'));document.getElementById('expandedPrevious').addEventListener('click',()=>command('previous'));
+      document.getElementById('playerSeek').addEventListener('change',e=>{if(currentDuration>0)command('seek:'+Math.round(Number(e.target.value)/1000*currentDuration));});
+      function renderExpandedQueue(){const node=document.getElementById('expandedQueue');node.innerHTML=expandedQueue.length?expandedQueue.map((t,i)=>'<div class="data-row"><span>'+(i+1)+'. '+escapeText(t.title||'Видео')+'<br><small>'+escapeText(t.channel||'')+'</small></span><button class="action" data-queue-play="'+i+'">▶</button></div>').join(''):'<div class="data-row">Очередь пока пуста</div>';}
+      document.getElementById('expandedQueue').addEventListener('click',e=>{const b=e.target.closest('[data-queue-play]');if(b){const t=expandedQueue[Number(b.dataset.queuePlay)];if(t)sendTo('youtube',{type:'duosound:play-video',id:t.id,title:t.title,channel:t.channel});}});
+      document.getElementById('closeTree').addEventListener('click',()=>treeModal.classList.remove('open'));
+      document.getElementById('openTreeStats').addEventListener('click',()=>{treeModal.classList.remove('open');activate('insights');loadInsights();});
+      document.getElementById('playTreeTrack').addEventListener('click',()=>{const title=document.getElementById('treeTitle').textContent,artist=document.getElementById('treeArtist').textContent;activate('youtube');sendTo('youtube',{type:'duosound:play-track',title,artist});treeModal.classList.remove('open');});
       function updateToggle(){toggleButton.textContent=playbackState==='playing'?'Ⅱ':'▶';toggleButton.setAttribute('aria-label',playbackState==='playing'?'Пауза':'Воспроизвести');}
       function command(action){if(!activeSource)return;sendTo(activeSource,{type:'duosound:command',action});}
       toggleButton.addEventListener('click',()=>command('toggle'));
@@ -252,9 +273,13 @@
           if(musicCore)musicCore.setPlaybackState(playbackState,{source:data.source});
         }
         if(data.type==='duosound:progress'&&data.source===activeSource){
+          currentPosition=Number(data.position)||0;currentDuration=Number(data.duration)||0;
           if(musicCore)musicCore.updateProgress(data.position,data.duration);
           if(data.duration)hintNode.textContent=Math.floor(data.position)+' / '+Math.floor(data.duration)+' сек';
+          document.getElementById('playerSeek').value=currentDuration?Math.round(currentPosition/currentDuration*1000):0;
         }
+        if(data.type==='duosound:queue'){expandedQueue=Array.isArray(data.items)?data.items:[];renderExpandedQueue();}
+        if(data.type==='duosound:tree-select'){openTreeCard(data.name,data.plays);}
       });
     })();
   </script>
