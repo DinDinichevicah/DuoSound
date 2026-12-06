@@ -268,6 +268,48 @@ async function init() {
   // Preferences belong to the Google account, not to a temporary login session.
   // This table intentionally has no cascading FK to user_sessions, so logout cannot erase them.
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_profiles (
+      google_id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL DEFAULT 'DuoSound listener',
+      forest_visibility TEXT NOT NULL DEFAULT 'friends' CHECK (forest_visibility IN ('friends','private','public')),
+      created_at TIMESTAMPTZ DEFAULT now(),
+      updated_at TIMESTAMPTZ DEFAULT now()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS friend_requests (
+      id BIGSERIAL PRIMARY KEY,
+      requester_id TEXT NOT NULL,
+      recipient_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined')),
+      created_at TIMESTAMPTZ DEFAULT now(),
+      updated_at TIMESTAMPTZ DEFAULT now(),
+      CHECK (requester_id <> recipient_id),
+      UNIQUE (requester_id, recipient_id)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS friendships (
+      user_low TEXT NOT NULL,
+      user_high TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      PRIMARY KEY (user_low, user_high),
+      CHECK (user_low < user_high)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_blocks (
+      blocker_id TEXT NOT NULL,
+      blocked_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT now(),
+      PRIMARY KEY (blocker_id, blocked_id),
+      CHECK (blocker_id <> blocked_id)
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS friend_requests_recipient_idx ON friend_requests (recipient_id, status)');
+  await pool.query('CREATE INDEX IF NOT EXISTS friendships_high_idx ON friendships (user_high)');
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS account_preferences (
       google_id TEXT PRIMARY KEY,
       region TEXT NOT NULL DEFAULT 'FI',
@@ -549,6 +591,200 @@ app.get('/api/home', async (req, res) => {
 });
 
 
+
+async function ensureProfile(session) {
+  const id = session.google_id;
+  const username = 'user_' + crypto.createHash('sha256').update(id).digest('hex').slice(0, 10);
+  await pool.query(
+    `INSERT INTO user_profiles (google_id, username, display_name)
+     VALUES ($1, $2, $3) ON CONFLICT (google_id) DO NOTHING`,
+    [id, username, session.name || 'DuoSound listener']
+  );
+  const result = await pool.query('SELECT google_id, username, display_name, forest_visibility FROM user_profiles WHERE google_id = $1', [id]);
+  return result.rows[0];
+}
+
+app.get('/api/profile', requireSession, async (req, res) => {
+  try { res.json(await ensureProfile(req.duoSession)); }
+  catch (error) { console.error('Profile read failed:', error.message); res.status(500).json({ error: 'profile_failed' }); }
+});
+
+app.put('/api/profile', requireSession, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+  const displayName = typeof req.body?.display_name === 'string' ? req.body.display_name.trim().slice(0, 40) : '';
+  const visibility = req.body?.forest_visibility;
+  if (!/^[a-z0-9_]{3,24}$/.test(username) || !displayName || !['friends','private','public'].includes(visibility)) {
+    return res.status(400).json({ error: 'bad_profile', message: 'Укажи ник из 3–24 латинских букв/цифр/_, имя и допустимую приватность леса.' });
+  }
+  try {
+    await ensureProfile(req.duoSession);
+    const result = await pool.query(
+      `UPDATE user_profiles SET username=$1, display_name=$2, forest_visibility=$3, updated_at=now()
+       WHERE google_id=$4 RETURNING google_id, username, display_name, forest_visibility`,
+      [username, displayName, visibility, req.duoSession.google_id]
+    );
+    res.json(result.rows[0]);
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'username_taken' });
+    console.error('Profile update failed:', error.message); res.status(500).json({ error: 'profile_update_failed' });
+  }
+});
+
+app.get('/api/users/search', requireSession, async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase().replace(/^@/, '') : '';
+  if (q.length < 3) return res.json({ items: [] });
+  try {
+    await ensureProfile(req.duoSession);
+    const result = await pool.query(
+      `SELECT p.username, p.display_name
+       FROM user_profiles p
+       WHERE p.google_id <> $1 AND p.username LIKE $2
+         AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+           (b.blocker_id=$1 AND b.blocked_id=p.google_id) OR
+           (b.blocker_id=p.google_id AND b.blocked_id=$1))
+       ORDER BY p.username LIMIT 20`,
+      [req.duoSession.google_id, q + '%']
+    );
+    res.json({ items: result.rows });
+  } catch (error) { console.error('User search failed:', error.message); res.status(500).json({ error: 'user_search_failed' }); }
+});
+
+app.get('/api/friends', requireSession, async (req, res) => {
+  try {
+    await ensureProfile(req.duoSession);
+    const result = await pool.query(
+      `SELECT p.username, p.display_name
+       FROM friendships f
+       JOIN user_profiles p ON p.google_id = CASE WHEN f.user_low=$1 THEN f.user_high ELSE f.user_low END
+       WHERE f.user_low=$1 OR f.user_high=$1
+       ORDER BY p.username`,
+      [req.duoSession.google_id]
+    );
+    res.json({ items: result.rows });
+  } catch (error) { console.error('Friends list failed:', error.message); res.status(500).json({ error: 'friends_failed' }); }
+});
+
+app.get('/api/friends/requests', requireSession, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT r.id, r.status, r.created_at, p.username, p.display_name
+       FROM friend_requests r JOIN user_profiles p ON p.google_id=r.requester_id
+       WHERE r.recipient_id=$1 AND r.status='pending' ORDER BY r.created_at DESC`,
+      [req.duoSession.google_id]
+    );
+    res.json({ items: result.rows });
+  } catch (error) { console.error('Friend requests read failed:', error.message); res.status(500).json({ error: 'friend_requests_failed' }); }
+});
+
+app.post('/api/friends/requests', requireSession, async (req, res) => {
+  const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase().replace(/^@/, '') : '';
+  if (!/^[a-z0-9_]{3,24}$/.test(username)) return res.status(400).json({ error: 'bad_username' });
+  try {
+    await ensureProfile(req.duoSession);
+    const target = await pool.query('SELECT google_id FROM user_profiles WHERE username=$1', [username]);
+    if (!target.rowCount) return res.status(404).json({ error: 'user_not_found' });
+    const targetId = target.rows[0].google_id;
+    const me = req.duoSession.google_id;
+    if (targetId === me) return res.status(400).json({ error: 'cannot_friend_self' });
+    const blocked = await pool.query(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',
+      [me, targetId]
+    );
+    if (blocked.rowCount) return res.status(403).json({ error: 'user_unavailable' });
+    const existing = await pool.query(
+      'SELECT 1 FROM friendships WHERE user_low=LEAST($1,$2) AND user_high=GREATEST($1,$2)',
+      [me, targetId]
+    );
+    if (existing.rowCount) return res.status(409).json({ error: 'already_friends' });
+    const result = await pool.query(
+      `INSERT INTO friend_requests (requester_id, recipient_id)
+       VALUES ($1,$2) ON CONFLICT (requester_id,recipient_id)
+       DO UPDATE SET status='pending', updated_at=now()
+       RETURNING id, status`,
+      [me, targetId]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (error) { console.error('Friend request create failed:', error.message); res.status(500).json({ error: 'friend_request_failed' }); }
+});
+
+app.post('/api/friends/requests/:id/:action', requireSession, async (req, res) => {
+  const requestId = Number(req.params.id);
+  const action = req.params.action;
+  if (!Number.isSafeInteger(requestId) || requestId < 1 || !['accept','decline'].includes(action)) return res.status(400).json({ error: 'bad_request' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query(
+      'SELECT id, requester_id, recipient_id FROM friend_requests WHERE id=$1 AND recipient_id=$2 AND status=$3 FOR UPDATE',
+      [requestId, req.duoSession.google_id, 'pending']
+    );
+    if (!found.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'request_not_found' }); }
+    const request = found.rows[0];
+    const status = action === 'accept' ? 'accepted' : 'declined';
+    await client.query('UPDATE friend_requests SET status=$1, updated_at=now() WHERE id=$2', [status, requestId]);
+    if (action === 'accept') {
+      await client.query(
+        'INSERT INTO friendships (user_low,user_high) VALUES (LEAST($1,$2),GREATEST($1,$2)) ON CONFLICT DO NOTHING',
+        [request.requester_id, request.recipient_id]
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, status });
+  } catch (error) { await client.query('ROLLBACK'); console.error('Friend request decision failed:', error.message); res.status(500).json({ error: 'friend_request_update_failed' }); }
+  finally { client.release(); }
+});
+
+app.delete('/api/friends/:username', requireSession, async (req, res) => {
+  try {
+    const target = await pool.query('SELECT google_id FROM user_profiles WHERE username=$1', [String(req.params.username).toLowerCase()]);
+    if (!target.rowCount) return res.status(404).json({ error: 'user_not_found' });
+    await pool.query(
+      'DELETE FROM friendships WHERE user_low=LEAST($1,$2) AND user_high=GREATEST($1,$2)',
+      [req.duoSession.google_id, target.rows[0].google_id]
+    );
+    res.json({ ok: true });
+  } catch (error) { console.error('Friend removal failed:', error.message); res.status(500).json({ error: 'friend_remove_failed' }); }
+});
+
+app.post('/api/users/:username/block', requireSession, async (req, res) => {
+  try {
+    const target = await pool.query('SELECT google_id FROM user_profiles WHERE username=$1', [String(req.params.username).toLowerCase()]);
+    if (!target.rowCount || target.rows[0].google_id === req.duoSession.google_id) return res.status(404).json({ error: 'user_not_found' });
+    const id = target.rows[0].google_id;
+    await pool.query('INSERT INTO user_blocks (blocker_id,blocked_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [req.duoSession.google_id,id]);
+    await pool.query('DELETE FROM friendships WHERE user_low=LEAST($1,$2) AND user_high=GREATEST($1,$2)', [req.duoSession.google_id,id]);
+    await pool.query("UPDATE friend_requests SET status='declined',updated_at=now() WHERE status='pending' AND ((requester_id=$1 AND recipient_id=$2) OR (requester_id=$2 AND recipient_id=$1))", [req.duoSession.google_id,id]);
+    res.json({ ok: true });
+  } catch (error) { console.error('User block failed:', error.message); res.status(500).json({ error: 'block_failed' }); }
+});
+
+app.get('/api/friends/:username/forest', requireSession, async (req, res) => {
+  try {
+    const target = await pool.query(
+      'SELECT google_id, username, display_name, forest_visibility FROM user_profiles WHERE username=$1',
+      [String(req.params.username).toLowerCase()]
+    );
+    if (!target.rowCount) return res.status(404).json({ error: 'user_not_found' });
+    const friendId = target.rows[0].google_id;
+    const me = req.duoSession.google_id;
+    const friendship = await pool.query(
+      'SELECT 1 FROM friendships WHERE user_low=LEAST($1,$2) AND user_high=GREATEST($1,$2)',
+      [me, friendId]
+    );
+    if (friendId !== me && target.rows[0].forest_visibility !== 'public' && !friendship.rowCount) {
+      return res.status(403).json({ error: 'forest_private' });
+    }
+    const tracks = await pool.query(
+      `SELECT track, artist,
+              COUNT(*) FILTER (WHERE seconds_played >= 30 OR finished)::int AS plays,
+              COALESCE(SUM(seconds_played),0)::bigint AS seconds_listened
+       FROM plays WHERE google_id=$1 GROUP BY track,artist ORDER BY plays DESC,track ASC`,
+      [friendId]
+    );
+    res.json({ profile: { username: target.rows[0].username, display_name: target.rows[0].display_name }, tracks: tracks.rows });
+  } catch (error) { console.error('Friend forest read failed:', error.message); res.status(500).json({ error: 'forest_failed' }); }
+});
+
 // Account-scoped listening analytics. Legacy anonymous/API-key events remain
 // outside personal analytics; they are never attributed to an arbitrary user.
 app.get('/api/insights', requireSession, async (req, res) => {
@@ -594,18 +830,30 @@ app.get('/api/insights', requireSession, async (req, res) => {
 // Forest contents, track history and listening-time details are not exposed here.
 app.get('/api/leaderboard', async (req, res) => {
   const scope = req.query.scope === 'friends' ? 'friends' : 'global';
-  if (scope === 'friends') {
-    return res.status(501).json({ error: 'friends_leaderboard_not_ready', message: 'Friends leaderboard will be enabled with the friends system.' });
-  }
   try {
+    if (scope === 'friends') {
+      const session = await currentSession(req);
+      if (!session) return res.status(401).json({ error: 'not_signed_in' });
+      await ensureGoogleIdentity(session);
+      await ensureProfile(session);
+      const result = await pool.query(
+        `SELECT p.display_name,
+                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays
+         FROM friendships f
+         JOIN user_profiles p ON p.google_id = CASE WHEN f.user_low=$1 THEN f.user_high ELSE f.user_low END
+         LEFT JOIN plays pl ON pl.google_id=p.google_id
+         WHERE f.user_low=$1 OR f.user_high=$1
+         GROUP BY p.google_id,p.display_name
+         ORDER BY plays DESC,p.display_name ASC LIMIT 100`, [session.google_id]
+      );
+      return res.json({ scope: 'friends', items: result.rows.map(({ display_name, plays }, index) => ({ rank:index+1, display_name, plays })) });
+    }
     const result = await pool.query(
-      `SELECT p.google_id,
-              COALESCE(NULLIF(p.name, ''), 'DuoSound listener') AS display_name,
+      `SELECT p.display_name,
               COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays
-       FROM user_sessions p
-       JOIN plays pl ON pl.google_id = p.google_id
-       WHERE p.expires_at > now()
-       GROUP BY p.google_id, p.name, p.email
+       FROM user_profiles p
+       LEFT JOIN plays pl ON pl.google_id = p.google_id
+       GROUP BY p.google_id,p.display_name
        ORDER BY plays DESC, display_name ASC
        LIMIT 100`
     );
