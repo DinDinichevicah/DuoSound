@@ -247,8 +247,7 @@ async function init() {
     )
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
-  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');
-  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
@@ -497,8 +496,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
         const haystack = (videoTitle + ' ' + channel).toLocaleLowerCase();
         const matchedArtists = historyArtists.filter(name => name.length > 2 && haystack.includes(name.toLocaleLowerCase())).length;
         candidates.set(id, {          id,
-          title: videoTitle,
-          channel,
+          title: videoTitle,          channel,
           thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
           score: weight + matchedArtists * 8 + (source === 'subscription' ? 3 : 0),
           source,
@@ -582,13 +580,13 @@ app.get('/api/jam', requireSession, async (req, res) => {
       }
     }
     const parseDurationSeconds = (duration) => {
-      const match = /^PT(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?$/.exec(duration || '');
+      const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration || '');
       if (!match) return 0;
       return Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0);
     };
     for (const [id, candidate] of candidates) {
       const duration = parseDurationSeconds(videoDetails.get(id));
-      const taggedShort = /#shorts|\\bshorts\\b|#шортс|\\bшортс\\b/i.test(candidate.title);
+      const taggedShort = /#shorts|\bshorts\b|#шортс|\bшортс\b/i.test(candidate.title);
       // Shorts can be up to 3 minutes. Missing metadata is excluded safely.
       if (!duration || duration <= 180 || taggedShort) candidates.delete(id);
     }
@@ -747,8 +745,7 @@ app.get('/api/videos/:videoId/comments', requireSession, async (req, res) => {
     const response = await youtube.commentThreads.list({
       part: 'snippet,replies', videoId, maxResults: 30, order: 'relevance', textFormat: 'plainText'
     });
-    res.json({ items: (response.data.items || []).map(item => {
-      const top = item.snippet?.topLevelComment?.snippet || {};
+    res.json({ items: (response.data.items || []).map(item => {      const top = item.snippet?.topLevelComment?.snippet || {};
       return { author: top.authorDisplayName || 'YouTube user', text: top.textDisplay || '', likeCount: top.likeCount || 0, publishedAt: top.publishedAt || '' };
     }) });
   } catch (error) {
@@ -997,8 +994,7 @@ app.post('/api/friends/requests/:id/:action', requireSession, async (req, res) =
     await client.query('COMMIT');
     res.json({ ok: true, status });
   } catch (error) { await client.query('ROLLBACK'); console.error('Friend request decision failed:', error.message); res.status(500).json({ error: 'friend_request_update_failed' }); }
-  finally { client.release(); }
-});
+  finally { client.release(); }});
 
 app.delete('/api/friends/:username', requireSession, async (req, res) => {
   try {
@@ -1248,19 +1244,3 @@ app.post('/manual', async (req, res, next) => {
     res.json({ ok: true });
   } catch (err) {
     console.error(err.message);
-    res.status(500).json({ error: 'db' });
-  }
-});
-
-
-async function start() {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required; refusing to start without durable storage.');
-  await init();
-  await pool.query('SELECT 1');
-  app.listen(PORT, () => console.log('DuoSound API on port ' + PORT + ' — PostgreSQL ready'));
-}
-
-start().catch((error) => {
-  console.error('DuoSound startup failed:', error.message);
-  process.exit(1);
-});
