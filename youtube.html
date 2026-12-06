@@ -52,6 +52,7 @@
       <div class="status" id="status"></div>
     </main>
   </div>
+  <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     // Website and API share one origin; relative paths keep deployment portable.
     const API = window.DUOSOUND_API_URL || '';
@@ -153,14 +154,104 @@
         container.appendChild(tile);
       });
     }
+    let ytPlayer = null;
+    let ytApiReady = false;
+    let pendingYoutubeAction = null;
+    let youtubeSession = null;
+    function finishYoutubeSession(finished = false) {
+      if (!youtubeSession || youtubeSession.reported) { youtubeSession = null; return; }
+      if (youtubeSession.playingSince) {
+        youtubeSession.seconds += (Date.now() - youtubeSession.playingSince) / 1000;
+        youtubeSession.playingSince = 0;
+      }
+      const session = youtubeSession;
+      youtubeSession = null;
+      if (session.seconds < 30 && !finished) return;
+      session.reported = true;
+      fetch(API + '/plays', {
+        method: 'POST', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          track: session.title, artist: session.channel || 'YouTube',
+          started_at: new Date(session.startedAt).toISOString(),
+          seconds_played: Math.round(session.seconds), finished: Boolean(finished)
+        })
+      }).then(response => {
+        if (response.ok) window.parent.postMessage({ type: 'duosound:stats-updated', source: 'youtube' }, location.origin);
+        else status('YouTube играет, но статистика не сохранилась (HTTP ' + response.status + ').');
+      }).catch(error => status('Не удалось сохранить прослушивание YouTube: ' + error.message));
+    }
+    function beginYoutubeSession() {
+      if (!ytPlayer || !ytPlayer.getVideoData) return;
+      const video = ytPlayer.getVideoData() || {};
+      const id = video.video_id || '';
+      if (!id) return;
+      if (youtubeSession && youtubeSession.id !== id) finishYoutubeSession(false);
+      if (!youtubeSession) youtubeSession = {
+        id, title: video.title || $('nowTitle').textContent || 'YouTube video',
+        channel: video.author || $('nowChannel').textContent || 'YouTube',
+        startedAt: Date.now(), seconds: 0, playingSince: 0, reported: false
+      };
+      youtubeSession.playingSince = Date.now();
+      window.__duoYTPlaying = true;
+      window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' }, location.origin);
+    }
+    function onYoutubeStateChange(event) {
+      if (event.data === YT.PlayerState.PLAYING) {
+        beginYoutubeSession();
+        if (youtubeSession && !youtubeSession.timer) {
+          youtubeSession.timer = setInterval(() => {
+            if (!youtubeSession || !youtubeSession.playingSince) return;
+            const now = Date.now();
+            youtubeSession.seconds += (now - youtubeSession.playingSince) / 1000;
+            youtubeSession.playingSince = now;
+            if (youtubeSession.seconds >= 30 && !youtubeSession.reported) {
+              const session = youtubeSession;
+              session.reported = true;
+              fetch(API + '/plays', {
+                method: 'POST', credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ track: session.title, artist: session.channel, started_at: new Date(session.startedAt).toISOString(), seconds_played: Math.round(session.seconds), finished: false })
+              }).then(response => {
+                if (response.ok) window.parent.postMessage({ type: 'duosound:stats-updated', source: 'youtube' }, location.origin);
+                else status('Не удалось сохранить прослушивание YouTube (HTTP ' + response.status + ').');
+              }).catch(error => status('Ошибка статистики YouTube: ' + error.message));
+            }
+          }, 1000);
+        }
+      } else if (event.data === YT.PlayerState.PAUSED) {
+        if (youtubeSession?.playingSince) {
+          youtubeSession.seconds += (Date.now() - youtubeSession.playingSince) / 1000;
+          youtubeSession.playingSince = 0;
+        }
+        window.__duoYTPlaying = false;
+        window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
+      } else if (event.data === YT.PlayerState.ENDED) {
+        finishYoutubeSession(true);
+        window.__duoYTPlaying = false;
+        window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
+      }
+    }
+    window.onYouTubeIframeAPIReady = function () {
+      ytApiReady = true;
+      ytPlayer = new YT.Player('youtubeFrame', {
+        events: { onReady: () => { if (pendingYoutubeAction) pendingYoutubeAction(); }, onStateChange: onYoutubeStateChange }
+      });
+      if (pendingYoutubeAction) pendingYoutubeAction();
+    };
+    function runYoutubeAction(action) {
+      if (!ytApiReady || !ytPlayer) { pendingYoutubeAction = action; return; }
+      pendingYoutubeAction = null;
+      action();
+    }
     function playVideo(id, title = 'YouTube video', channel = '') {
       if (!id) return;
-      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?autoplay=1&rel=0&enablejsapi=1&origin=' + encodeURIComponent(location.origin);
-      window.__duoYTPlaying = true; window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title, artist: channel || 'YouTube', state: 'playing' }, location.origin);
+      finishYoutubeSession(false);
       $('nowTitle').textContent = title;
       $('nowChannel').textContent = channel;
       $('playerUrl').value = 'https://www.youtube.com/watch?v=' + id;
       showPage('player');
+      runYoutubeAction(() => ytPlayer.loadVideoById({ videoId: id }));
     }
     function extractVideoId(value) {
       const input = String(value || '').trim();
@@ -185,12 +276,12 @@
     }
     function playPlaylist(playlistId) {
       if (!playlistId) return;
-      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + encodeURIComponent(playlistId) + '&autoplay=1&enablejsapi=1&origin=' + encodeURIComponent(location.origin);
-      window.__duoYTPlaying = true; window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id: 'playlist:' + playlistId, title: 'Плейлист YouTube', artist: 'YouTube', state: 'playing' }, location.origin);
+      finishYoutubeSession(false);
       $('nowTitle').textContent = 'Плейлист YouTube';
       $('nowChannel').textContent = 'Воспроизведение плейлиста';
       $('playerUrl').value = 'https://www.youtube.com/playlist?list=' + playlistId;
       showPage('player');
+      runYoutubeAction(() => ytPlayer.loadPlaylist({ list: playlistId, listType: 'playlist' }));
     }
     function openVideoUrl(value) {
       const playlistId = extractPlaylistId(value);
@@ -292,17 +383,14 @@
     window.addEventListener('message', (event) => {
       if (event.origin !== location.origin || !event.data) return;
       if (event.data.type === 'duosound:command') {
-        const frame = $('youtubeFrame');
         const funcs = {toggle: 'pauseVideo', pause: 'pauseVideo', play: 'playVideo', next: 'nextVideo', previous: 'previousVideo'};
-        if (frame.contentWindow && funcs[event.data.action]) {
+        if (ytPlayer && funcs[event.data.action]) {
           const func = event.data.action === 'toggle' && window.__duoYTPlaying ? 'pauseVideo' : event.data.action === 'toggle' ? 'playVideo' : funcs[event.data.action];
-          frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
-          if (event.data.action === 'toggle') window.__duoYTPlaying = !window.__duoYTPlaying;
+          if (typeof ytPlayer[func] === 'function') ytPlayer[func]();
         }
       }
       if (event.data.type === 'duosound:pause' && event.data.source !== 'youtube') {
-        const frame = $('youtubeFrame');
-        if (frame.contentWindow) frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+        if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') ytPlayer.pauseVideo();
       }
     });
     const params = new URLSearchParams(location.search);
