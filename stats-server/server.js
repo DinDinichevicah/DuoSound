@@ -478,7 +478,6 @@ app.get('/api/jam', requireSession, async (req, res) => {
       return res.json(data);
     }
 
-    const seenIds = new Set(seeds.map(item => item.youtube_video_id).filter(Boolean));
     const seed = seeds[0];
     const artist = String(seed.artist || '').trim();
     const title = String(seed.track || '').replace(/\s+—\s+.*$/, '').trim();
@@ -531,7 +530,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const addItems = (items, source, weight = 0) => {
       for (const item of items || []) {
         const id = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
-        if (!id || seenIds.has(id) || candidates.has(id)) continue;
+        if (!id || candidates.has(id)) continue;
         const snippet = item.snippet || {};
         const channel = snippet.videoOwnerChannelTitle || snippet.channelTitle || '';
         const videoTitle = snippet.title || '';
