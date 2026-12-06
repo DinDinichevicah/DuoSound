@@ -105,6 +105,7 @@
     window.addEventListener('message', (e) => {
       if (e.source === window.parent && e.origin === location.origin) {
         if (e.data?.type === 'duosound:stats-updated') { loadCounts(); return; }
+        if (e.data?.type === 'duosound:friend-forest') { sendForest({ type: 'bulk', remote: true, items: (e.data.tracks || []).map(t => ({ name: t.track + (t.artist ? ' — ' + t.artist : ''), plays: Number(t.plays) || 0, mood: 'calm' })) }); return; }
         if (e.data?.type === 'duosound:track') {
           const title = String(e.data.title || '').trim();
           const name = e.data.source === 'youtube' && e.data.artist ? title + ' — ' + e.data.artist : title;
@@ -122,6 +123,7 @@
       }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'ready') { forestReady = true; sendAll(); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'change') { saveManual(e.data.name, e.data.plays); }
+      if (e.source === forestFrame.contentWindow && e.data?.type === 'duosound:tree-select') { window.parent.postMessage(e.data, location.origin); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'fs') {
         // запасной полный экран: растягиваем лес на всю страницу
         forestFrame.style.cssText = e.data.on
@@ -932,6 +934,7 @@
         if (action === 'play') player.play().catch(() => {});
         if (action === 'next' && current + 1 < files.length) play(current + 1);
         if (action === 'previous' && current > 0) play(current - 1);
+        if (typeof action === 'string' && action.startsWith('seek:')) { const seconds=Number(action.slice(5)); if(Number.isFinite(seconds)) player.currentTime=Math.max(0,Math.min(seconds,player.duration||seconds)); }
       }
     });
     player.addEventListener('ended', () => {
