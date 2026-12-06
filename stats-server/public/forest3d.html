@@ -83,7 +83,8 @@ const SMALL_FROM = 30;          // деревья до 30 прослушиван
 const SATURATION = 30;          // чем меньше, тем быстрее дерево толстеет: на 50 прослушиваниях уже ~80% размера и толщины
 const MAX_CLUMPS = 90;
 const LEAVES_PER_BRANCH = 8;    // мелких листьев на каждую ветку (то есть на каждое прослушивание)
-const MAX_LEAVES = 8000;        // листьев на одно дерево не больше          // облачков листвы на дерево (дополнительная геометрия ради красоты)
+const MAX_LEAVES = 8000;        // листьев на одно дерево не больше
+const SMALL_LEAVES = false;     // мелкие листья выключены: пока они дают грязь, а не детализацию          // облачков листвы на дерево (дополнительная геометрия ради красоты)
 
 // рост от 0 до 1: быстро в начале и почти не меняется после ~100 прослушиваний
 const growth = (plays) => 1 - Math.exp(-plays / SATURATION);
@@ -475,7 +476,7 @@ function buildTree(name, plays, mood) {
   group.add(new THREE.Mesh(geom, MAT));
   group.add(new THREE.Mesh(leafGeom, LEAF_MAT));
   const clumpList = CL; CL = null;
-  const leaves = leafCloud(clumpList, Math.min(MAX_LEAVES, nB * LEAVES_PER_BRANCH), seed, 0.2 + 0.12 * sz, H);
+  const leaves = SMALL_LEAVES ? leafCloud(clumpList, Math.min(MAX_LEAVES, nB * LEAVES_PER_BRANCH), seed, 0.2 + 0.12 * sz, H) : null;
   if (leaves) group.add(leaves);
 
   // ---- частицы (до 1000) или светлячки (после 1000, по одному на 10, максимум 500)
