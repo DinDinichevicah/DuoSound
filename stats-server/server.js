@@ -479,36 +479,116 @@ app.get('/api/jam', requireSession, async (req, res) => {
       jamCache.set(userId, { at: Date.now(), data });
       return res.json(data);
     }
+
     const seenIds = new Set(seeds.map(item => item.youtube_video_id).filter(Boolean));
     const seed = seeds[0];
     const artist = String(seed.artist || '').trim();
-    const title = String(seed.track || '').replace(/\s+—\s+.*$/, '').trim();
-    const query = [artist, title, 'music'].filter(Boolean).join(' ').slice(0, 95);
-    const pref = await pool.query('SELECT region FROM account_preferences WHERE google_id=$1', [userId]);
-    const region = pref.rows[0]?.region || 'FI';
+    const title = String(seed.track || '').replace(/\\s+—\\s+.*$/, '').trim();
+    const historyArtists = [...new Set(seeds.map(item => String(item.artist || '').trim()).filter(Boolean))];
     const youtube = authenticatedYoutube(req.duoSession);
-    const response = await youtube.search.list({
-      part: 'snippet', q: query || artist || title, type: 'video', videoCategoryId: '10',
-      maxResults: 25, regionCode: region, safeSearch: 'moderate', order: 'relevance'
+    const candidates = new Map();
+    const addItems = (items, source, weight = 0) => {
+      for (const item of items || []) {
+        const id = item.contentDetails?.videoId || item.snippet?.resourceId?.videoId;
+        if (!id || seenIds.has(id) || candidates.has(id)) continue;
+        const snippet = item.snippet || {};
+        const channel = snippet.videoOwnerChannelTitle || snippet.channelTitle || '';
+        const videoTitle = snippet.title || '';
+        if (!videoTitle || /deleted video|private video|удалённое видео/i.test(videoTitle)) continue;
+        const haystack = (videoTitle + ' ' + channel).toLocaleLowerCase();
+        const matchedArtists = historyArtists.filter(name => name.length > 2 && haystack.includes(name.toLocaleLowerCase())).length;
+        candidates.set(id, {
+          id,
+          title: videoTitle,
+          channel,
+          thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
+          score: weight + matchedArtists * 8 + (source === 'subscription' ? 3 : 0),
+          source,
+          publishedAt: snippet.publishedAt || ''
+        });
+      }
+    };
+
+    // Build Jam from uploads of channels the user already follows.
+    // These endpoints cost 1 quota unit each; the expensive search.list endpoint is never called.
+    const subscriptions = await youtube.subscriptions.list({
+      part: 'snippet', mine: true, maxResults: 50
     });
-    const items = (response.data.items || []).map(item => ({
-      id: item.id?.videoId, title: item.snippet?.title || '',
-      channel: item.snippet?.channelTitle || '',
-      thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || ''
-    })).filter(item => item.id && !seenIds.has(item.id)).slice(0, 18);
+    const subscribed = (subscriptions.data.items || [])
+      .map(item => ({
+        id: item.snippet?.resourceId?.channelId,
+        title: item.snippet?.title || ''
+      }))
+      .filter(item => item.id);
+    let channelRows = [];
+    if (subscribed.length) {
+      const channels = await youtube.channels.list({
+        part: 'contentDetails,snippet',
+        id: subscribed.map(item => item.id).slice(0, 50).join(','),
+        maxResults: 50
+      });
+      channelRows = channels.data.items || [];
+    }
+    const channelById = new Map(subscribed.map(item => [item.id, item]));
+    const uploads = channelRows.map(channel => ({
+      id: channel.contentDetails?.relatedPlaylists?.uploads,
+      channelId: channel.id,
+      title: channel.snippet?.title || channelById.get(channel.id)?.title || ''
+    })).filter(item => item.id);
+    const seedTerms = historyArtists.slice(0, 8).map(value => value.toLocaleLowerCase());
+    uploads.sort((a, b) => {
+      const score = value => seedTerms.reduce((sum, term) => sum + (term && value.title.toLocaleLowerCase().includes(term) ? 1 : 0), 0);
+      return score(b) - score(a);
+    });
+    for (const channel of uploads.slice(0, 6)) {
+      const response = await youtube.playlistItems.list({
+        part: 'snippet,contentDetails',
+        playlistId: channel.id,
+        maxResults: 15
+      });
+      addItems(response.data.items, 'subscription', 4);
+    }
+
+    // Also sample the user's own playlists for adjacent artists and tracks.
+    const playlists = await youtube.playlists.list({
+      part: 'snippet,contentDetails',
+      mine: true,
+      maxResults: 25
+    });
+    const ownPlaylists = (playlists.data.items || [])
+      .filter(item => Number(item.contentDetails?.itemCount || 0) > 0)
+      .sort((a, b) => Number(b.contentDetails?.itemCount || 0) - Number(a.contentDetails?.itemCount || 0))
+      .slice(0, 3);
+    for (const playlist of ownPlaylists) {
+      const response = await youtube.playlistItems.list({
+        part: 'snippet,contentDetails',
+        playlistId: playlist.id,
+        maxResults: 25
+      });
+      addItems(response.data.items, 'playlist', 2);
+    }
+
+    const items = [...candidates.values()]
+      .sort((a, b) => b.score - a.score || String(b.publishedAt).localeCompare(String(a.publishedAt)))
+      .slice(0, 18)
+      .map(({ score, source, publishedAt, ...item }) => item);
     const data = {
-      items, seed: { track: title || seed.track, artist, plays: Number(seed.plays || 0) },
-      message: items.length ? '' : 'Пока не удалось найти новые треки по твоей истории. Попробуй обновить Jam позже.'
+      items,
+      seed: { track: title || seed.track, artist, plays: Number(seed.plays || 0) },
+      message: items.length
+        ? ''
+        : 'Пока нет новых видео в твоих подписках и плейлистах. Добавь музыкальные каналы в подписки или послушай ещё несколько треков.'
     };
     jamCache.set(userId, { at: Date.now(), data });
     if (jamCache.size > 500) jamCache.delete(jamCache.keys().next().value);
     res.json(data);
   } catch (error) {
     const result = safeError(error);
+    const quotaMessage = /quotaExceeded|quota exceeded|dailyLimitExceeded/i.test(error.message || '');
     res.status(result.status).json({
       error: 'jam_unavailable',
-      message: result.status === 403
-        ? 'YouTube не разрешил сформировать Jam. Проверь доступ к YouTube в Google-аккаунте.'
+      message: quotaMessage
+        ? 'YouTube временно ограничил запросы к API. Jam использует подписки и плейлисты вместо поиска; попробуй позже, когда квота восстановится.'
         : 'Не удалось собрать Jam: ' + result.message
     });
   }
