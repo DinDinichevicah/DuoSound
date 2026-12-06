@@ -893,37 +893,46 @@ app.get('/api/insights/track', requireSession, async (req, res) => {
 // Forest contents, track history and listening-time details are not exposed here.
 app.get('/api/leaderboard', async (req, res) => {
   const scope = req.query.scope === 'friends' ? 'friends' : 'global';
+  const metric = req.query.metric === 'time' ? 'time' : 'plays';
   try {
+    let result;
     if (scope === 'friends') {
       const session = await currentSession(req);
       if (!session) return res.status(401).json({ error: 'not_signed_in' });
       await ensureGoogleIdentity(session);
       await ensureProfile(session);
-      const result = await pool.query(
-        `SELECT p.display_name,
-                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays
-         FROM friendships f
-         JOIN user_profiles p ON p.google_id = CASE WHEN f.user_low=$1 THEN f.user_high ELSE f.user_low END
-         LEFT JOIN plays pl ON pl.google_id=p.google_id
-         WHERE f.user_low=$1 OR f.user_high=$1
+      result = await pool.query(
+        `WITH members AS (
+           SELECT $1::text AS google_id
+           UNION
+           SELECT CASE WHEN f.user_low=$1 THEN f.user_high ELSE f.user_low END
+           FROM friendships f WHERE f.user_low=$1 OR f.user_high=$1
+         )
+         SELECT p.display_name,
+                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays,
+                COALESCE(SUM(pl.seconds_played),0)::bigint AS seconds_listened
+         FROM members m JOIN user_profiles p ON p.google_id=m.google_id
+         LEFT JOIN plays pl ON pl.google_id=m.google_id
          GROUP BY p.google_id,p.display_name
-         ORDER BY plays DESC,p.display_name ASC LIMIT 100`, [session.google_id]
+         ORDER BY CASE WHEN $2='time' THEN COALESCE(SUM(pl.seconds_played),0)
+                       ELSE COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished) END DESC,
+                  p.display_name ASC LIMIT 100`, [session.google_id, metric]
       );
-      return res.json({ scope: 'friends', items: result.rows.map(({ display_name, plays }, index) => ({ rank:index+1, display_name, plays })) });
+    } else {
+      result = await pool.query(
+        `SELECT p.display_name,
+                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays,
+                COALESCE(SUM(pl.seconds_played),0)::bigint AS seconds_listened
+         FROM user_profiles p LEFT JOIN plays pl ON pl.google_id=p.google_id
+         GROUP BY p.google_id,p.display_name
+         ORDER BY CASE WHEN $1='time' THEN COALESCE(SUM(pl.seconds_played),0)
+                       ELSE COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished) END DESC,
+                  p.display_name ASC LIMIT 100`, [metric]
+      );
     }
-    const result = await pool.query(
-      `SELECT p.display_name,
-              COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays
-       FROM user_profiles p
-       LEFT JOIN plays pl ON pl.google_id = p.google_id
-       GROUP BY p.google_id,p.display_name
-       ORDER BY plays DESC, display_name ASC
-       LIMIT 100`
-    );
-    // Collapse multiple active sessions for the same Google account in SQL.
-    res.json({ scope: 'global', items: result.rows.map(({ display_name, plays }, index) => ({ rank: index + 1, display_name, plays })) });
+    res.json({ scope, metric, items: result.rows.map(({ display_name, plays, seconds_listened }, index) => ({ rank:index+1, display_name, plays, seconds_listened })) });
   } catch (error) {
-    console.error('Global leaderboard failed:', error.message);
+    console.error('Leaderboard failed:', error.message);
     res.status(500).json({ error: 'leaderboard_failed' });
   }
 });
