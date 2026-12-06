@@ -300,7 +300,7 @@
       };
       youtubeSession.playingSince = Date.now();
       window.__duoYTPlaying = true;
-      diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});\n      diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});
+      diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});
       window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' }, location.origin);
     }
     function onYoutubeStateChange(event) {
