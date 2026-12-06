@@ -636,6 +636,7 @@
       status(params.get('auth') === 'success' ? 'Google-аккаунт подключён.' : 'Не удалось подключить Google-аккаунт. Проверь настройки OAuth и попробуй снова.');
       history.replaceState({}, '', location.pathname);
     }
+    if(params.get('embed')==='1'){showPage('player');$('videoUrl').placeholder='Вставь ссылку или найди музыку / видео…';}
     loadAccount();
     loadPreferences().then(loadHome);
     $('homeLabel').textContent = 'Популярное в ' + (regionNames[preferences.region] || 'Финляндии');
