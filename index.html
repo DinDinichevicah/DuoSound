@@ -934,6 +934,7 @@
         if (action === 'play') player.play().catch(() => {});
         if (action === 'next' && current + 1 < files.length) play(current + 1);
         if (action === 'previous' && current > 0) play(current - 1);
+        if (typeof action === 'string' && action.startsWith('seek:')) { const seconds=Number(action.slice(5)); if(Number.isFinite(seconds)) player.currentTime=Math.max(0,Math.min(seconds,player.duration||seconds)); }
       }
     });
     player.addEventListener('ended', () => {
