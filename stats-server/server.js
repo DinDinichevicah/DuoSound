@@ -457,7 +457,8 @@ app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
   const cached = jamCache.get(userId);
-  if (!forceRefresh && cached && Date.now() - cached.at < 3 * 60 * 60 * 1000) {
+  if (cached && (Date.now() - cached.at < 15 * 60 * 1000 ||
+      (!forceRefresh && Date.now() - cached.at < 3 * 60 * 60 * 1000))) {
     return res.json({ ...cached.data, cached: true });
   }
   try {
