@@ -80,6 +80,21 @@
     .player-tabs{display:flex;gap:8px;margin:14px 0 10px}.player-tabs button.active{background:#3b2451;box-shadow:inset 0 -2px #d58cff}
     .player-actions{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
     .related-aside{margin-top:22px!important}#relatedAsideGrid{display:grid;gap:8px}
+    /* Visual fixes: subscriptions, playlist page, queue, bottom bar */
+    .sublist{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));align-items:start}
+    #musicChannelsGrid{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}
+    .channel{min-width:0}.channel>div{min-width:0}
+    .channel strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+    .channel button{padding:6px 10px;font-size:12px;white-space:nowrap}
+    .channel>div>div[style*="display:flex"]{flex-wrap:wrap}
+    #playlistVideos{display:block}#playlistVideos>.player-actions{margin:0 0 16px}#playlistVideos>.player-actions button{flex:0 0 auto}
+    .queue-row{width:100%;text-align:left;justify-content:flex-start;background:transparent;min-width:0}
+    .queue-row>span{min-width:0;flex:1}.queue-row b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+    .queue-row img{flex:0 0 84px}
+    #youtubeQueue{max-height:46vh;overflow:auto}#relatedAsideGrid{max-height:46vh;overflow:auto}
+    body.embed main{padding-bottom:120px}
+    body.embed .player-tabs{position:static;background:none;backdrop-filter:none;margin:14px 0 10px}
+    body.embed>.top .brand{display:none}body.embed>.top{height:52px;justify-content:flex-end}
   </style>
 </head>
 <body><script>if(new URLSearchParams(location.search).get("embed")==="1")document.body.classList.add("embed");</script>
