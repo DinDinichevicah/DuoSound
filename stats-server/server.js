@@ -247,8 +247,7 @@ async function init() {
     )
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
-  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
-  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tracks (track TEXT PRIMARY KEY)
   `);
@@ -483,12 +482,12 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const seenIds = new Set(seeds.map(item => item.youtube_video_id).filter(Boolean));
     const seed = seeds[0];
     const artist = String(seed.artist || '').trim();
-    const title = String(seed.track || '').replace(/\\s+—\\s+.*$/, '').trim();
+    const title = String(seed.track || '').replace(/\s+—\s+.*$/, '').trim();
     // DuoSound recommendation model: use listening history to rank candidates.
     const normalizeTasteText = value => String(value || '').toLocaleLowerCase()
-      .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zа-яё0-9]+/gi, ' ').trim();
-    const tasteTokens = value => normalizeTasteText(value).split(/\\s+/).filter(token => token.length >= 3);
+    const tasteTokens = value => normalizeTasteText(value).split(/\s+/).filter(token => token.length >= 3);
     const artistProfile = new Map();
     const trackTermWeights = new Map();
     const stopWords = new Set(['the','and','feat','with','official','audio','video','music','remix','live','lyrics','песня','музыка','клип']);
@@ -497,8 +496,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const playWeight = Math.max(1, Number(row.plays || 1));
       if (artistName) artistProfile.set(artistName, (artistProfile.get(artistName) || 0) + playWeight);
       const artistTokens = new Set(tasteTokens(artistName));
-      for (const token of tasteTokens(row.track)) {
-        if (artistTokens.has(token) || stopWords.has(token)) continue;
+      for (const token of tasteTokens(row.track)) {        if (artistTokens.has(token) || stopWords.has(token)) continue;
         trackTermWeights.set(token, (trackTermWeights.get(token) || 0) + playWeight);
       }
     }
@@ -746,7 +744,6 @@ app.get('/api/playlists/:playlistId/videos', requireSession, async (req, res) =>
     res.status(result.status).json({ error: 'playlist_videos_failed', message: result.message });
   }
 });
-
 
 const relatedCache = new Map();
 const aspectCache = new Map();
@@ -998,7 +995,6 @@ app.get('/api/friends/requests', requireSession, async (req, res) => {
     res.json({ items: result.rows });
   } catch (error) { console.error('Friend requests read failed:', error.message); res.status(500).json({ error: 'friend_requests_failed' }); }
 });
-
 app.post('/api/friends/requests', requireSession, async (req, res) => {
   const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase().replace(/^@/, '') : '';
   if (!/^[a-z0-9_]{3,24}$/.test(username)) return res.status(400).json({ error: 'bad_username' });
@@ -1247,8 +1243,7 @@ app.post('/plays', requireSession, async (req, res) => {
 
 // Сколько раз сыграна каждая песня (один скроббл после 30 секунд).
 app.get('/counts', requireStatsAuth, async (req, res) => {
-  try {
-    const result = req.duoSession
+  try {    const result = req.duoSession
       ? await pool.query(
           `SELECT track, COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
            FROM plays WHERE google_id = $1 GROUP BY track`, [req.duoSession.google_id]
