@@ -21,6 +21,7 @@
 </head>
 <body>
   <h1>DuoSound</h1>
+  <p><a href="youtube.html" style="color:#ffb86b;font-weight:bold">Открыть YouTube-плеер →</a></p>
   <p>Выберите FLAC-файлы с устройства (можно несколько сразу):</p>
   <input type="file" id="picker" accept="audio/*,.flac" multiple>
   <ul id="list"></ul>
@@ -54,7 +55,21 @@
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
   <script>
-    const STATS_URL = 'https://duosound.onrender.com';
+    const STATS_URL = ''; // same-origin API; the signed-in DuoSound session is used automatically
+    const sectionMode = new URLSearchParams(location.search).get('section');
+    if (sectionMode === 'forest') {
+      ['picker','list','track','player','editName','editPlays','editMood','savePlays','resetKey','log','info'].forEach(id => { const el=document.getElementById(id); if(el) el.style.display='none'; });
+      document.querySelectorAll('body > p').forEach(el => el.style.display='none');
+      document.querySelectorAll('body > h1').forEach(el => el.style.display='none');
+      document.querySelector('.zoom')?.style.setProperty('display','none');
+      document.getElementById('forest3d').style.height='100%';
+      document.getElementById('forest3d').style.minHeight='100vh';
+    } else if (sectionMode === 'local') {
+      ['forest3d','forest','info','editName','editPlays','editMood','savePlays','resetKey','log'].forEach(id => { const el=document.getElementById(id); if(el) el.style.display='none'; });
+      document.querySelector('.zoom')?.style.setProperty('display','none');
+      document.querySelectorAll('body > p').forEach(el => { if (!el.textContent.includes('Выберите FLAC')) el.style.display='none'; });
+      document.querySelectorAll('body > h1').forEach(el => el.style.display='none');
+    }
     let FW = 720, FH = 480;               // размер окна леса на экране (меняется в полноэкранном режиме)
     const WORLD_W = 2400, WORLD_H = 1600; // размер всего леса
     const PARTICLE_EVERY = 10;            // одна частица на каждые 10 прослушиваний
@@ -78,11 +93,33 @@
     const forestFrame = document.getElementById('forest3d');
     const moods = JSON.parse(localStorage.getItem('duoMoods') || '{}');
     let forestReady = false;
+    let activeForestTrack = null;
     function sendForest(msg) { if (forestReady) forestFrame.contentWindow.postMessage(msg, '*'); }
     function sendAll() {
       sendForest({ type: 'bulk', items: Object.keys(counts).map(n => ({ name: n, plays: counts[n] || 0, mood: moods[n] || 'energetic' })) });
+      if (activeForestTrack) {
+        activeForestTrack.plays = counts[activeForestTrack.name] || activeForestTrack.plays || 0;
+        sendForest(activeForestTrack);
+      }
     }
     window.addEventListener('message', (e) => {
+      if (e.source === window.parent && e.origin === location.origin) {
+        if (e.data?.type === 'duosound:stats-updated') { loadCounts(); return; }
+        if (e.data?.type === 'duosound:track') {
+          const title = String(e.data.title || '').trim();
+          const name = e.data.source === 'youtube' && e.data.artist ? title + ' — ' + e.data.artist : title;
+          if (name) {
+            activeForestTrack = { type: 'now-playing', name, plays: counts[name] || 0, mood: moods[name] || 'energetic' };
+            sendForest(activeForestTrack);
+          }
+          return;
+        }
+        if (e.data?.type === 'duosound:state' && e.data.state === 'paused') {
+          activeForestTrack = null;
+          sendForest({ type: 'now-playing', state: 'paused' });
+          return;
+        }
+      }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'ready') { forestReady = true; sendAll(); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'change') { saveManual(e.data.name, e.data.plays); }
       if (e.source === forestFrame.contentWindow && e.data && e.data.type === 'fs') {
@@ -733,10 +770,10 @@
     }
 
     async function loadCounts() {
-      const key = localStorage.getItem('duoKey');
-      if (!key) return;
+      const key = localStorage.getItem('duoKey') || '';
       try {
-        const r = await fetch(STATS_URL + '/counts', { headers: { 'x-api-key': key } });
+        const headers = key ? { 'x-api-key': key } : {};
+        const r = await fetch(STATS_URL + '/counts', { headers, credentials: 'include' });
         if (r.ok) counts = await r.json();
         log('Счётчики загружены: ' + Object.keys(counts).length + ' песен, ответ ' + r.status);
       } catch (e) {
@@ -751,14 +788,72 @@
     }
 
     function getKey() {
-      let key = localStorage.getItem('duoKey');
-      if (!key) {
-        key = prompt('Введите ключ статистики (один раз, запомнится в браузере):');
-        if (key) localStorage.setItem('duoKey', key);
-        log(key ? 'Ключ сохранён' : 'Ключ не введён');
-      }
-      return key;
+      // Prefer legacy API_KEY when already configured; otherwise use the secure account cookie.
+      return localStorage.getItem('duoKey') || '';
     }
+
+    const STATS_OUTBOX_KEY = 'duosound.stats-outbox.v1';
+    let statsOutboxBusy = false;
+    let statsRetryTimer = null;
+    function readStatsOutbox() {
+      try {
+        const value = JSON.parse(localStorage.getItem(STATS_OUTBOX_KEY) || '[]');
+        return Array.isArray(value) ? value : [];
+      } catch (_) { return []; }
+    }
+    function writeStatsOutbox(items) {
+      try { localStorage.setItem(STATS_OUTBOX_KEY, JSON.stringify(items.slice(-500))); } catch (_) {}
+    }
+    function queueStatsWrite(path, body) {
+      const queue = readStatsOutbox();
+      const identity = body.event_id || (path + ':' + JSON.stringify(body));
+      if (!queue.some(item => item.identity === identity)) {
+        queue.push({ path, body, identity });
+        writeStatsOutbox(queue);
+      }
+      flushStatsOutbox();
+    }
+    async function flushStatsOutbox() {
+      if (statsOutboxBusy) return;
+      statsOutboxBusy = true;
+      try {
+        const queue = readStatsOutbox();
+        while (queue.length) {
+          const item = queue[0];
+          const headers = { 'Content-Type': 'application/json' };
+          const key = getKey();
+          if (key) headers['x-api-key'] = key;
+          const response = await fetch(STATS_URL + item.path, {
+            method: 'POST', credentials: 'include', headers,
+            body: JSON.stringify(item.body)
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            log('Сервер пока не принял ' + item.path + ': HTTP ' + response.status + '. Запись оставлена в очереди.');
+            if (!statsRetryTimer) statsRetryTimer = setTimeout(() => { statsRetryTimer = null; flushStatsOutbox(); }, 10000);
+            break;
+          }
+          queue.shift();
+          writeStatsOutbox(queue);
+          if (item.path === '/plays' && !payload.duplicate && (item.body.finished || Number(item.body.seconds_played) >= 30)) {
+            const name = item.body.track;
+            counts[name] = (counts[name] || 0) + 1;
+            if (name === shownName) updateTree(name); else ensureTree(name);
+            window.parent.postMessage({ type: 'duosound:stats-updated', source: 'local' }, location.origin);
+          } else if (item.path === '/manual') {
+            counts[item.body.track] = Math.round(item.body.plays);
+            ensureTree(item.body.track);
+          }
+          if (item.path === '/manual' || item.path === '/plays') layoutForest();
+          log('Сохранено на сервере: ' + item.path);
+        }
+      } catch (error) {
+        log('Ошибка сохранения; запись осталась в очереди: ' + error.message);
+        if (!statsRetryTimer) statsRetryTimer = setTimeout(() => { statsRetryTimer = null; flushStatsOutbox(); }, 10000);
+      } finally { statsOutboxBusy = false; }
+    }
+    window.addEventListener('online', flushStatsOutbox);
+    flushStatsOutbox();
 
     // Сохраняет названия песен на сервере и сразу добавляет их в лес
     async function registerTracks(names) {
@@ -767,46 +862,21 @@
         ensureTree(n);
       }
       layoutForest();
-      const key = getKey();
-      if (!key) return;
-      try {
-        const r = await fetch(STATS_URL + '/tracks', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-          body: JSON.stringify({ names: names }),
-        });
-        log('Песни сохранены на сервере: ' + r.status);
-      } catch (e) {
-        log('Песни не сохранились: ' + e.message);
-      }
+      queueStatsWrite('/tracks', { names });
     }
 
     // Отправляет запись о прослушивании на сервер
     function report(name, startedAt, seconds, finished) {
-      const key = getKey();
-      if (!key) return;
-      log('Отправляю: ' + name + ', ' + Math.round(seconds) + ' сек');
-      fetch(STATS_URL + '/plays', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-        body: JSON.stringify({
-          track: name,
-          artist: 'Неизвестно',
-          started_at: startedAt.toISOString(),
-          seconds_played: seconds,
-          finished: finished,
-        }),
-      })
-        .then((r) => {
-          log('Сервер ответил: ' + r.status);
-          if (r.ok && (finished || seconds >= 30)) {
-            counts[name] = (counts[name] || 0) + 1;
-            if (name === shownName) updateTree(name);
-            else ensureTree(name);
-            layoutForest();
-          }
-        })
-        .catch((e) => log('Ошибка отправки: ' + e.message));
+      const eventId = window.crypto && crypto.randomUUID ? crypto.randomUUID() : ('local-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+      log('Ставлю в очередь: ' + name + ', ' + Math.round(seconds) + ' сек');
+      queueStatsWrite('/plays', {
+        event_id: eventId,
+        track: name,
+        artist: 'Неизвестно',
+        started_at: startedAt.toISOString(),
+        seconds_played: seconds,
+        finished: Boolean(finished)
+      });
     }
 
     function finishCurrent(finished) {
@@ -827,6 +897,7 @@
       player.play().catch(() => {});
       updateTree(currentName);
       render();
+      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: String(index) + ':' + files[index].name, title: files[index].name, artist: 'Локальный файл', state: 'playing' }, location.origin);
     }
 
     function render() {
@@ -846,6 +917,23 @@
       if (files.length) play(0);
     });
 
+    player.addEventListener('play', () => {
+      if (current >= 0 && files[current]) window.parent.postMessage({ type: 'duosound:state', source: 'local', state: 'playing' }, location.origin);
+    });
+    player.addEventListener('pause', () => window.parent.postMessage({ type: 'duosound:state', source: 'local', state: 'paused' }, location.origin));
+    player.addEventListener('timeupdate', () => window.parent.postMessage({ type: 'duosound:progress', source: 'local', position: player.currentTime || 0, duration: player.duration || 0 }, location.origin));
+    window.addEventListener('message', (event) => {
+      if (event.origin !== location.origin || !event.data) return;
+      if (event.data.type === 'duosound:pause' && event.data.source !== 'local') player.pause();
+      if (event.data.type === 'duosound:command') {
+        const action = event.data.action;
+        if (action === 'toggle') { if (player.paused) player.play().catch(() => {}); else player.pause(); }
+        if (action === 'pause') player.pause();
+        if (action === 'play') player.play().catch(() => {});
+        if (action === 'next' && current + 1 < files.length) play(current + 1);
+        if (action === 'previous' && current > 0) play(current - 1);
+      }
+    });
     player.addEventListener('ended', () => {
       finishCurrent(true);
       play(current + 1);
@@ -858,27 +946,11 @@
 
     // Сохраняет новое число прослушиваний на сервере и перестраивает дерево
     async function saveManual(name, plays) {
-      const key = getKey();
-      if (!name || !key || !Number.isFinite(plays) || plays < 0) {
-        log('Проверьте название, число и ключ');
+      if (!name || !Number.isFinite(plays) || plays < 0) {
+        log('Проверьте название и число');
         return;
       }
-      try {
-        const r = await fetch(STATS_URL + '/manual', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-          body: JSON.stringify({ track: name, plays: Math.round(plays) }),
-        });
-        log('Правка числа: ' + r.status);
-        if (r.ok) {
-          counts[name] = Math.round(plays);
-          ensureTree(name);
-          layoutForest();
-          if (name === shownName) updateTree(name);
-        }
-      } catch (e) {
-        log('Ошибка правки: ' + e.message);
-      }
+      queueStatsWrite('/manual', { track: name, plays: Math.round(plays) });
     }
 
     document.getElementById('savePlays').addEventListener('click', () => {

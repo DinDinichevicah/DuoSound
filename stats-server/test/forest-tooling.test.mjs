@@ -8,10 +8,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = JSON.parse(await readFile(path.join(root, 'fixtures/songs300.json'), 'utf8'));
 const source = await readFile(path.resolve(root, '../forest3d.html'), 'utf8');
 const deployed = await readFile(path.join(root, 'public/forest3d.html'), 'utf8');
+const deployedIndex = await readFile(path.join(root, 'public/index.html'), 'utf8');
 const youtube = await readFile(path.resolve(root, '../youtube.html'), 'utf8');
 const indexPage = await readFile(path.resolve(root, '../index.html'), 'utf8');
 const appShell = await readFile(path.resolve(root, '../app.html'), 'utf8');
 const server = await readFile(path.join(root, 'server.js'), 'utf8');
+const forest3dSource = await readFile(path.resolve(root, '../forest3d.html'), 'utf8');
 
 test('fixture contains 300 unique tracks with valid plays and moods', () => {
   assert.equal(fixture.length, 300);
@@ -23,8 +25,9 @@ test('fixture contains 300 unique tracks with valid plays and moods', () => {
   }
 });
 
-test('root and deployed forest copies stay byte-identical', () => {
+test('root and deployed frontend copies stay byte-identical', () => {
   assert.equal(source, deployed);
+  assert.equal(indexPage, deployedIndex);
 });
 
 test('forest preserves the core growth contract and uses local Three.js', () => {
@@ -45,11 +48,34 @@ test('forest preserves the core growth contract and uses local Three.js', () => 
 });
 
 test('YouTube playback creates and highlights the matching forest tree', () => {
-  assert.ok(youtube.includes("track: session.title + ' — ' + (session.channel || 'YouTube')"));
+  assert.ok(youtube.includes("track:session.title+' — '+(session.channel||'YouTube')"));
   assert.ok(appShell.includes("data.type==='duosound:track'||(data.type==='duosound:state'&&data.source===activeSource)"));
   assert.ok(indexPage.includes("e.data.source === 'youtube' && e.data.artist"));
   assert.ok(indexPage.includes("type: 'now-playing'"));
   assert.ok(source.includes("d.type === 'now-playing'"));
   assert.ok(server.includes("SELECT track FROM tracks UNION SELECT track FROM plays"));
   assert.ok(server.includes("WHERE seconds_played >= 30 OR finished"));
+});
+
+
+test('Google OAuth is launched at the top level and account status is visible in the app shell', () => {
+  assert.ok(appShell.includes('id="accountStatus"'));
+  assert.ok(appShell.includes("window.location.assign('/auth/google')"));
+  assert.ok(youtube.includes("window.top.location.href = API + '/auth/google'"));
+});
+
+test('YouTube listening writes are queued locally and retried with idempotent event IDs', () => {
+  assert.ok(youtube.includes("duosound.youtube.play-outbox.v1"));
+  assert.ok(youtube.includes('flushYoutubeOutbox'));
+  assert.ok(youtube.includes('event_id:eventId'));
+  assert.ok(server.includes('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT'));
+  assert.ok(server.includes('plays_event_id_unique_idx'));
+  assert.ok(server.includes('ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING'));
+});
+
+test('Local music statistics and manual forest edits use a durable retry queue', () => {
+  assert.ok(indexPage.includes('duosound.stats-outbox.v1'));
+  assert.ok(indexPage.includes('queueStatsWrite'));
+  assert.ok(indexPage.includes("queueStatsWrite('/manual'"));
+  assert.ok(forest3dSource.includes('persist = true'));
 });

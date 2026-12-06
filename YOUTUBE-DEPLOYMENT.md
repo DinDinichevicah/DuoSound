@@ -12,7 +12,7 @@ DuoSound is deployed as **one Docker Web Service** and uses one public URL for b
 
 Set these variables on the **DuoSound Render Web Service**:
 - `DATABASE_URL`
-- `API_KEY` (keeps the existing listening-statistics endpoints working)
+- `API_KEY` (optional legacy fallback for listening-statistics endpoints; a signed-in DuoSound session also authorizes them)
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_REDIRECT_URI` — `https://YOUR-DUOSOUND-DOMAIN/auth/google/callback`
@@ -26,6 +26,13 @@ For this same-origin setup, secure cookies work over HTTPS. Keep `COOKIE_SECURE`
 ## Google Cloud
 
 Enable YouTube Data API v3. Configure the OAuth client as a Web application and register the exact `GOOGLE_REDIRECT_URI` above. Keep the consent screen in Testing until the app is ready for broader access; add your Google account as a test user.
+
+## Authentication and persistence notes
+
+- Start Google OAuth from the top-level DuoSound page; the YouTube iframe redirects the top window to Google.
+- The shell exposes account status and sign-out controls.
+- Listening events are queued locally and retried after network/API failures. Event IDs make retries idempotent in PostgreSQL.
+- `/health` returns database connectivity; a healthy response confirms PostgreSQL access but does not validate Google OAuth credentials.
 
 ## Included functionality
 

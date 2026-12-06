@@ -792,6 +792,69 @@
       return localStorage.getItem('duoKey') || '';
     }
 
+    const STATS_OUTBOX_KEY = 'duosound.stats-outbox.v1';
+    let statsOutboxBusy = false;
+    let statsRetryTimer = null;
+    function readStatsOutbox() {
+      try {
+        const value = JSON.parse(localStorage.getItem(STATS_OUTBOX_KEY) || '[]');
+        return Array.isArray(value) ? value : [];
+      } catch (_) { return []; }
+    }
+    function writeStatsOutbox(items) {
+      try { localStorage.setItem(STATS_OUTBOX_KEY, JSON.stringify(items.slice(-500))); } catch (_) {}
+    }
+    function queueStatsWrite(path, body) {
+      const queue = readStatsOutbox();
+      const identity = body.event_id || (path + ':' + JSON.stringify(body));
+      if (!queue.some(item => item.identity === identity)) {
+        queue.push({ path, body, identity });
+        writeStatsOutbox(queue);
+      }
+      flushStatsOutbox();
+    }
+    async function flushStatsOutbox() {
+      if (statsOutboxBusy) return;
+      statsOutboxBusy = true;
+      try {
+        const queue = readStatsOutbox();
+        while (queue.length) {
+          const item = queue[0];
+          const headers = { 'Content-Type': 'application/json' };
+          const key = getKey();
+          if (key) headers['x-api-key'] = key;
+          const response = await fetch(STATS_URL + item.path, {
+            method: 'POST', credentials: 'include', headers,
+            body: JSON.stringify(item.body)
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            log('Сервер пока не принял ' + item.path + ': HTTP ' + response.status + '. Запись оставлена в очереди.');
+            if (!statsRetryTimer) statsRetryTimer = setTimeout(() => { statsRetryTimer = null; flushStatsOutbox(); }, 10000);
+            break;
+          }
+          queue.shift();
+          writeStatsOutbox(queue);
+          if (item.path === '/plays' && !payload.duplicate && (item.body.finished || Number(item.body.seconds_played) >= 30)) {
+            const name = item.body.track;
+            counts[name] = (counts[name] || 0) + 1;
+            if (name === shownName) updateTree(name); else ensureTree(name);
+            window.parent.postMessage({ type: 'duosound:stats-updated', source: 'local' }, location.origin);
+          } else if (item.path === '/manual') {
+            counts[item.body.track] = Math.round(item.body.plays);
+            ensureTree(item.body.track);
+          }
+          if (item.path === '/manual' || item.path === '/plays') layoutForest();
+          log('Сохранено на сервере: ' + item.path);
+        }
+      } catch (error) {
+        log('Ошибка сохранения; запись осталась в очереди: ' + error.message);
+        if (!statsRetryTimer) statsRetryTimer = setTimeout(() => { statsRetryTimer = null; flushStatsOutbox(); }, 10000);
+      } finally { statsOutboxBusy = false; }
+    }
+    window.addEventListener('online', flushStatsOutbox);
+    flushStatsOutbox();
+
     // Сохраняет названия песен на сервере и сразу добавляет их в лес
     async function registerTracks(names) {
       for (const n of names) {
@@ -799,51 +862,21 @@
         ensureTree(n);
       }
       layoutForest();
-      const key = getKey();
-      try {
-        const headers = { 'Content-Type': 'application/json' };
-        if (key) headers['x-api-key'] = key;
-        const r = await fetch(STATS_URL + '/tracks', {
-          method: 'POST',
-          credentials: 'include',
-          headers,
-          body: JSON.stringify({ names: names }),
-        });
-        log('Песни сохранены на сервере: ' + r.status);
-      } catch (e) {
-        log('Песни не сохранились: ' + e.message);
-      }
+      queueStatsWrite('/tracks', { names });
     }
 
     // Отправляет запись о прослушивании на сервер
     function report(name, startedAt, seconds, finished) {
-      const key = getKey();
-      const headers = { 'Content-Type': 'application/json' };
-      if (key) headers['x-api-key'] = key;
-      log('Отправляю: ' + name + ', ' + Math.round(seconds) + ' сек');
-      fetch(STATS_URL + '/plays', {
-        method: 'POST',
-        credentials: 'include',
-        headers,
-        body: JSON.stringify({
-          track: name,
-          artist: 'Неизвестно',
-          started_at: startedAt.toISOString(),
-          seconds_played: seconds,
-          finished: finished,
-        }),
-      })
-        .then((r) => {
-          log('Сервер ответил: ' + r.status);
-          if (r.ok && (finished || seconds >= 30)) {
-            window.parent.postMessage({ type: 'duosound:stats-updated', source: 'local' }, location.origin);
-            counts[name] = (counts[name] || 0) + 1;
-            if (name === shownName) updateTree(name);
-            else ensureTree(name);
-            layoutForest();
-          }
-        })
-        .catch((e) => log('Ошибка отправки: ' + e.message));
+      const eventId = window.crypto && crypto.randomUUID ? crypto.randomUUID() : ('local-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+      log('Ставлю в очередь: ' + name + ', ' + Math.round(seconds) + ' сек');
+      queueStatsWrite('/plays', {
+        event_id: eventId,
+        track: name,
+        artist: 'Неизвестно',
+        started_at: startedAt.toISOString(),
+        seconds_played: seconds,
+        finished: Boolean(finished)
+      });
     }
 
     function finishCurrent(finished) {
@@ -913,30 +946,11 @@
 
     // Сохраняет новое число прослушиваний на сервере и перестраивает дерево
     async function saveManual(name, plays) {
-      const key = getKey();
       if (!name || !Number.isFinite(plays) || plays < 0) {
         log('Проверьте название и число');
         return;
       }
-      try {
-        const headers = { 'Content-Type': 'application/json' };
-        if (key) headers['x-api-key'] = key;
-        const r = await fetch(STATS_URL + '/manual', {
-          method: 'POST',
-          credentials: 'include',
-          headers,
-          body: JSON.stringify({ track: name, plays: Math.round(plays) }),
-        });
-        log('Правка числа: ' + r.status);
-        if (r.ok) {
-          counts[name] = Math.round(plays);
-          ensureTree(name);
-          layoutForest();
-          if (name === shownName) updateTree(name);
-        }
-      } catch (e) {
-        log('Ошибка правки: ' + e.message);
-      }
+      queueStatsWrite('/manual', { track: name, plays: Math.round(plays) });
     }
 
     document.getElementById('savePlays').addEventListener('click', () => {
