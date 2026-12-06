@@ -12,7 +12,7 @@
     aside{grid-row:1/3;background:#14161d;border-right:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;gap:28px}
     .brand{font-size:25px;font-weight:850;letter-spacing:-1.2px;padding:0 12px}.brand span{color:var(--accent)}
     .eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:1.6px;color:#777d90;padding:0 12px;margin-bottom:8px}
-    .account-menu{position:relative;width:100%;padding:0 12px}.avatar-trigger{width:46px;height:46px;border:1px solid #554563;border-radius:50%;background:linear-gradient(145deg,#49365b,#232631);display:grid;place-items:center;box-shadow:0 5px 22px #0005}.avatar-mark{font-size:20px;font-weight:900;color:var(--accent)}
+    .account-menu{position:relative;width:100%;padding:0 12px}.avatar-trigger{width:46px;height:46px;border:1px solid #554563;border-radius:50%;background:linear-gradient(145deg,#49365b,#232631);display:grid;place-items:center;box-shadow:0 5px 22px #0005}.avatar-mark{font-size:20px;font-weight:900;color:var(--accent)}.avatar-photo{width:100%;height:100%;border-radius:50%;object-fit:cover}
     .dropdown{position:absolute;left:62px;top:-8px;z-index:20;min-width:210px;padding:8px;background:#20212b;border:1px solid #414352;border-radius:14px;box-shadow:0 16px 45px #0009;display:none}
     .account-menu:hover .dropdown,.account-menu:focus-within .dropdown{display:grid;gap:4px}
     .dropdown button{width:100%;border:0;background:transparent;text-align:left;padding:12px;border-radius:10px;color:var(--muted);display:flex;align-items:center;gap:12px;transition:.18s}
@@ -72,6 +72,10 @@
   <script src="/music-core.js"></script>
   <script>
     (function(){
+      const avatarTrigger = document.getElementById('avatarTrigger');
+      fetch('/api/account', { credentials:'include' }).then(response => response.ok ? response.json() : null).then(account => {
+        if (account && account.picture && avatarTrigger) avatarTrigger.innerHTML = '<img class="avatar-photo" src="' + String(account.picture).replace(/["<>]/g, '') + '" alt="Аватар профиля">';
+      }).catch(() => {});
       const buttons = Array.from(document.querySelectorAll('[data-view]'));
       const views = {forest:document.getElementById('forestView'),youtube:document.getElementById('youtubeView'),local:document.getElementById('localView')};
       const titles = {forest:'Лес',youtube:'YouTube',local:'Локальные песни'};
