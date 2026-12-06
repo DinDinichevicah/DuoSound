@@ -239,6 +239,8 @@
     }
     let currentVideoId = null;
     let youtubeQueue = [];
+    try{const saved=JSON.parse(sessionStorage.getItem('duosound.youtube.playback.v1')||'{}');currentVideoId=typeof saved.id==='string'?saved.id:null;youtubeQueue=Array.isArray(saved.queue)?saved.queue.slice(0,100):[];}catch(_){}
+    function persistPlayback(){try{sessionStorage.setItem('duosound.youtube.playback.v1',JSON.stringify({id:currentVideoId,queue:youtubeQueue}));}catch(_){}}
     let ytPlayer = null;
     let ytApiReady = false;
     let ytPlayerReady = false;
@@ -397,6 +399,7 @@
               ytPlayerReady = true;
               diag('PLAYER_ON_READY', {video:event.target?.getVideoData?.() || null});
               if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
+              if (!pendingYoutubeAction && currentVideoId && !youtubeSession) { try{event.target.cueVideoById(currentVideoId);}catch(_){} }
               if (pendingYoutubeAction) {
                 const action = pendingYoutubeAction;
                 pendingYoutubeAction = null;
