@@ -522,6 +522,8 @@
         playNextQueuedVideo();
       }
     }
+    let youtubeEmbedRetryId = null;
+    let youtubeEmbedRetryCount = 0;
     function onYoutubeError(event) {
       const messages = {
         2: 'YouTube отклонил некорректный ID видео.',
@@ -532,11 +534,30 @@
         153: 'YouTube не получил данные об источнике страницы. Обнови страницу и попробуй снова.'
       };
       diag('YOUTUBE_ERROR_DETAIL', {code:event.data, message:messages[event.data] || 'unknown', videoId:currentVideoId, queueIndex:currentQueueIndex});
+      // Error 101/150 can be transient in the embedded player. Retry the same
+      // item once before marking it unavailable and moving the queue forward.
+      if ([101, 150].includes(event.data) && youtubeEmbedRetryId !== currentVideoId) {
+        youtubeEmbedRetryId = currentVideoId;
+        youtubeEmbedRetryCount = 0;
+      }
+      if ([101, 150].includes(event.data) && youtubeEmbedRetryCount < 1) {
+        youtubeEmbedRetryCount += 1;
+        const retryId = currentVideoId;
+        const retryIndex = currentQueueIndex;
+        diag('YOUTUBE_EMBED_RETRY', {id:retryId, code:event.data, attempt:youtubeEmbedRetryCount, queueIndex:retryIndex});
+        status('YouTube временно отклонил запуск. Повторяю этот же трек…');
+        setTimeout(() => {
+          if (currentVideoId !== retryId || currentQueueIndex !== retryIndex || !ytPlayer) return;
+          try { ytPlayer.loadVideoById({videoId:retryId}); }
+          catch (error) { diag('YOUTUBE_EMBED_RETRY_FAILED', {id:retryId, message:String(error)}); }
+        }, 1400);
+        return;
+      }
       const blocked = [100, 101, 150].includes(event.data);
       if (blocked && youtubeQueue.length > 1) {
         const failed = youtubeQueue[currentQueueIndex] || youtubeQueue.find(v => v.id === currentVideoId);
-        status('Видео «' + (failed?.title || currentVideoId) + '» недоступно во встроенном плеере. Пропускаю его и проверяю следующий трек…');
-        diag('QUEUE_SKIP_UNPLAYABLE', {id:currentVideoId, code:event.data, title:failed?.title || ''});
+        status('Не удалось запустить «' + (failed?.title || currentVideoId) + '» и после повторной попытки. Перехожу к следующему треку…');
+        diag('QUEUE_SKIP_UNPLAYABLE', {id:currentVideoId, code:event.data, title:failed?.title || '', retries:youtubeEmbedRetryCount});
         setTimeout(() => playNextQueuedVideo(), 450);
         return;
       }
@@ -623,7 +644,7 @@
     function playQueueIndex(index){
       if(!Number.isInteger(index)||index<0||index>=youtubeQueue.length)return false;
       const item=youtubeQueue[index];if(!item?.id)return false;
-      currentQueueIndex=index;currentVideoId=item.id;
+      currentQueueIndex=index;currentVideoId=item.id;youtubeEmbedRetryId=item.id;youtubeEmbedRetryCount=0;
       $('nowTitle').textContent=item.title||'YouTube';$('nowChannel').textContent=item.channel||'';
       $('playerUrl').value='https://www.youtube.com/watch?v='+item.id;
       publishQueue();showPage('player');
