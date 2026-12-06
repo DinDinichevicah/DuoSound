@@ -600,8 +600,8 @@ app.get('/api/leaderboard', async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT p.google_id,
-              COALESCE(NULLIF(p.name, ''), NULLIF(p.email, ''), 'DuoSound listener') AS display_name,
-              COUNT(*) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays
+              COALESCE(NULLIF(p.name, ''), 'DuoSound listener') AS display_name,
+              COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays
        FROM user_sessions p
        JOIN plays pl ON pl.google_id = p.google_id
        WHERE p.expires_at > now()
@@ -610,7 +610,7 @@ app.get('/api/leaderboard', async (req, res) => {
        LIMIT 100`
     );
     // Collapse multiple active sessions for the same Google account in SQL.
-    res.json({ scope: 'global', items: result.rows.map(({ google_id, display_name, plays }, index) => ({ rank: index + 1, user_id: google_id, display_name, plays })) });
+    res.json({ scope: 'global', items: result.rows.map(({ display_name, plays }, index) => ({ rank: index + 1, display_name, plays })) });
   } catch (error) {
     console.error('Global leaderboard failed:', error.message);
     res.status(500).json({ error: 'leaderboard_failed' });
