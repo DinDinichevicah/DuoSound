@@ -986,10 +986,10 @@ function setSelected(name, on) {
   s.group.userData.ring.visible = on;
   if (on) selected.add(name); else selected.delete(name);
 }
-function setPlays(name, plays, relayout) {
+function setPlays(name, plays, relayout, persist = true) {
   const s = songs.get(name); if (!s) return;
   setSong(name, plays, s.mood, relayout);
-  reportChange(name, plays);
+  if (persist) reportChange(name, plays);
 }
 
 let selectMode = false;
@@ -1017,7 +1017,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   hold.timer = setInterval(() => {
     hold.acc += Number($('speed').value) * 0.1;
     const add = Math.floor(hold.acc);
-    if (add > 0) { hold.acc -= add; hold.plays += add; setPlays(hold.name, hold.plays, false); }
+    if (add > 0) { hold.acc -= add; hold.plays += add; setPlays(hold.name, hold.plays, false, false); }
   }, 100);
 }, { capture: true });
 addEventListener('pointerup', () => {
