@@ -168,6 +168,7 @@
     function showPage(page) {
       currentPage = page;
       ['home','search','playlists','playlist','subscriptions','player','local'].forEach((name) => $(name + 'Page').classList.toggle('hidden', name !== page));
+      if (page === 'player') ensureYoutubePlayer();
       document.querySelectorAll('.nav button').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
       status('');
     }
@@ -208,6 +209,7 @@
     let ytPlayer = null;
     let ytApiReady = false;
     let ytPlayerReady = false;
+    let ytPlayerInitStarted = false;
     let pendingYoutubeAction = null;
     let youtubeSession = null;
     let youtubeTimer = null;
@@ -343,38 +345,51 @@
       diag('YOUTUBE_ERROR_DETAIL', {code:event.data, message:messages[event.data] || 'unknown'});
       status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Можно открыть ролик напрямую на YouTube.');
     }
+    function ensureYoutubePlayer() {
+      if (!ytApiReady || ytPlayerReady || ytPlayerInitStarted || currentPage !== 'player') return;
+      const frame = $('youtubeFrame');
+      const rect = frame.getBoundingClientRect();
+      const pageStyle = getComputedStyle($('playerPage'));
+      if (rect.width < 200 || rect.height < 100 || pageStyle.display === 'none') {
+        diag('PLAYER_INIT_DEFERRED_HIDDEN', {width:rect.width, height:rect.height, display:pageStyle.display});
+        return;
+      }
+      ytPlayerInitStarted = true;
+      diag('PLAYER_CONSTRUCTOR_START', {api:typeof YT, width:Math.round(rect.width), height:Math.round(rect.height)});
+      try {
+        ytPlayer = new YT.Player('youtubeFrame', {
+          playerVars: { enablejsapi: 1, origin: location.origin, playsinline: 1, controls: 1, rel: 0 },
+          events: {
+            onReady: (event) => {
+              ytPlayerReady = true;
+              diag('PLAYER_ON_READY', {video:event.target?.getVideoData?.() || null});
+              if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
+              if (pendingYoutubeAction) {
+                const action = pendingYoutubeAction;
+                pendingYoutubeAction = null;
+                try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
+              }
+            },
+            onStateChange: (event) => { diag('PLAYER_STATE_CHANGE', {state:event.data, video:event.target?.getVideoData?.() || null}); onYoutubeStateChange(event); },
+            onError: (event) => { diag('PLAYER_ERROR', {code:event.data}); onYoutubeError(event); },
+            onAutoplayBlocked: () => { diag('AUTOPLAY_BLOCKED'); status('Браузер заблокировал автозапуск. Нажми ▶ внутри окна YouTube.'); }
+          }
+        });
+      } catch (error) {
+        ytPlayerInitStarted = false;
+        diag('PLAYER_CONSTRUCTOR_ERROR', {message:error.message, stack:error.stack});
+        status('Не удалось создать YouTube-плеер: ' + error.message);
+      }
+    }
     window.onYouTubeIframeAPIReady = function () {
       diag('YOUTUBE_IFRAME_API_READY');
       ytApiReady = true;
-      if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
-      diag('PLAYER_CONSTRUCTOR_START', {api:typeof YT, playerState:ytPlayerReady});
-      ytPlayer = new YT.Player('youtubeFrame', {
-        playerVars: {
-          enablejsapi: 1,
-          origin: location.origin,
-          playsinline: 1,
-          controls: 1,
-          rel: 0
-        },
-        events: {
-          onReady: (event) => {
-            ytPlayerReady = true;
-            diag('PLAYER_ON_READY', {video:event.target?.getVideoData?.() || null});
-            if (pendingYoutubeAction) {
-              const action = pendingYoutubeAction;
-              pendingYoutubeAction = null;
-              try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
-            }
-          },
-          onStateChange: (event) => { diag('PLAYER_STATE_CHANGE', {state:event.data, video:event.target?.getVideoData?.() || null}); onYoutubeStateChange(event); },
-          onError: (event) => { diag('PLAYER_ERROR', {code:event.data}); onYoutubeError(event); },
-          onAutoplayBlocked: () => { diag('AUTOPLAY_BLOCKED'); status('Браузер заблокировал автозапуск. Нажми ▶ внутри окна YouTube.'); }
-        }
-      });
+      ensureYoutubePlayer();
     };
     $('youtubeFrame').addEventListener('load', () => diag('PLAYER_IFRAME_LOAD', {src:$('youtubeFrame').src}));
     $('youtubeFrame').addEventListener('error', () => diag('PLAYER_IFRAME_ERROR'));
     function runYoutubeAction(action) {
+      ensureYoutubePlayer();
       if (!ytApiReady || !ytPlayerReady || !ytPlayer) {
         pendingYoutubeAction = action;
         status('Подключаем YouTube-плеер…');
