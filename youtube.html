@@ -168,19 +168,29 @@
     const statusBox = $('status');
     const PAGE_STATE_KEY='duosound.youtube.page.v1';
     const PLAYER_TAB_KEY='duosound.youtube.player-tab.v1';
-    let currentPage = (()=>{try{const p=sessionStorage.getItem(PAGE_STATE_KEY);return ['player','playlists','playlist','subscriptions'].includes(p)?p:'player';}catch(_){return 'player';}})();
-    let activePlayerTab = (()=>{try{const t=sessionStorage.getItem(PLAYER_TAB_KEY);return ['video','comments'].includes(t)?t:'video';}catch(_){return 'video';}})();
+    let currentPage = (()=>{try{const p=readSaved(PAGE_STATE_KEY);return ['player','playlists','playlist','subscriptions'].includes(p)?p:'player';}catch(_){return 'player';}})();
+    let activePlayerTab = (()=>{try{const t=readSaved(PLAYER_TAB_KEY);return ['video','comments'].includes(t)?t:'video';}catch(_){return 'video';}})();
     let playlistCache = [];
-    const PLAYLIST_CACHE_TTL = 5 * 60 * 1000;
+    const PLAYLIST_CACHE_TTL = 24 * 60 * 60 * 1000;
+    function readSaved(key) {
+      try {
+        const value = localStorage.getItem(key);
+        if (value !== null) return value;
+        const legacy = sessionStorage.getItem(key);
+        if (legacy !== null) { localStorage.setItem(key, legacy); return legacy; }
+      } catch (_) {}
+      return null;
+    }
+    function writeSaved(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
     const playlistVideoCache = new Map();
     function readPlaylistCache(key) {
       try {
-        const value = JSON.parse(sessionStorage.getItem('duosound.cache.' + key) || 'null');
+        const value = JSON.parse(readSaved('duosound.cache.' + key) || 'null');
         return value && Date.now() - value.savedAt < PLAYLIST_CACHE_TTL ? value.data : null;
       } catch (_) { return null; }
     }
     function writePlaylistCache(key, data) {
-      try { sessionStorage.setItem('duosound.cache.' + key, JSON.stringify({ savedAt: Date.now(), data })); } catch (_) {}
+      writeSaved('duosound.cache.' + key, JSON.stringify({ savedAt: Date.now(), data }));
     }
     async function fetchAllPages(path) {
       const items = [];
@@ -193,7 +203,7 @@
       } while (pageToken);
       return items;
     }
-    let selectedPlaylistId = (()=>{try{return sessionStorage.getItem('duosound.youtube.playlist-id.v1')||'';}catch(_){return '';}})();
+    let selectedPlaylistId = (()=>{try{return readSaved('duosound.youtube.playlist-id.v1')||'';}catch(_){return '';}})();
     let preferences = { region: 'FI', musicChannels: [] };
     const regionNames = { FI:'Финляндии', RU:'России', US:'США', GB:'Великобритании', DE:'Германии', FR:'Франции', SE:'Швеции', PL:'Польше', JP:'Японии', KR:'Южной Корее', BR:'Бразилии', CA:'Канаде', AU:'Австралии', ES:'Испании', IT:'Италии', NL:'Нидерландах', TR:'Турции', IN:'Индии' };
     async function loadPreferences() {
@@ -296,7 +306,7 @@
     }
     function showPage(page) {
       currentPage = page;
-      try{sessionStorage.setItem(PAGE_STATE_KEY,page);}catch(_){}
+      writeSaved(PAGE_STATE_KEY,page);
       ['home','search','playlists','playlist','subscriptions','player','local'].forEach((name) => $(name + 'Page').classList.toggle('hidden', name !== page));
       if (page === 'player') ensureYoutubePlayer();
       document.querySelectorAll('.nav button').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
@@ -338,8 +348,8 @@
     }
     let currentVideoId = null;
     let youtubeQueue = [];
-    try{const saved=JSON.parse(sessionStorage.getItem('duosound.youtube.playback.v1')||'{}');currentVideoId=typeof saved.id==='string'?saved.id:null;youtubeQueue=Array.isArray(saved.queue)?saved.queue.slice(0,100):[];}catch(_){}
-    function persistPlayback(){try{sessionStorage.setItem('duosound.youtube.playback.v1',JSON.stringify({id:currentVideoId,queue:youtubeQueue}));}catch(_){}}
+    try{const saved=JSON.parse(readSaved('duosound.youtube.playback.v1')||'{}');currentVideoId=typeof saved.id==='string'?saved.id:null;youtubeQueue=Array.isArray(saved.queue)?saved.queue.slice(0,100):[];if(saved.title)$('nowTitle').textContent=saved.title;if(saved.channel)$('nowChannel').textContent=saved.channel;if(saved.playlistId)selectedPlaylistId=saved.playlistId;}catch(_){}
+    function persistPlayback(){writeSaved('duosound.youtube.playback.v1',JSON.stringify({id:currentVideoId,queue:youtubeQueue,playlistId:selectedPlaylistId,title:$('nowTitle')?.textContent||'',channel:$('nowChannel')?.textContent||'',savedAt:Date.now()}));}
     let ytPlayer = null;
     let ytApiReady = false;
     let ytPlayerReady = false;
@@ -548,7 +558,14 @@
               ytPlayerReady = true;
               diag('PLAYER_ON_READY', {video:event.target?.getVideoData?.() || null});
               if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
-              if (!pendingYoutubeAction && currentVideoId && !youtubeSession) { try{event.target.cueVideoById(currentVideoId);}catch(_){} }
+              if (!pendingYoutubeAction && currentVideoId && !youtubeSession) {
+                try {
+                  const queueIds=youtubeQueue.map(item=>item.id).filter(Boolean);
+                  const queueIndex=queueIds.indexOf(currentVideoId);
+                  if(queueIds.length>1&&queueIndex>=0)event.target.cuePlaylist({playlist:queueIds,index:queueIndex});
+                  else event.target.cueVideoById(currentVideoId);
+                } catch(_){}
+              }
               if (pendingYoutubeAction) {
                 const action = pendingYoutubeAction;
                 pendingYoutubeAction = null;
@@ -600,11 +617,11 @@
       pendingYoutubeAction = null;
       try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
     }
-    function publishQueue(){window.parent.postMessage({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId},location.origin);renderQueue();try{syncVideoSide();}catch(_){}}
+    function publishQueue(){persistPlayback();window.parent.postMessage({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId},location.origin);renderQueue();try{syncVideoSide();}catch(_){}}
     function renderQueue(){const node=$('youtubeQueue');if(!node)return;node.innerHTML=youtubeQueue.length?youtubeQueue.map((v,i)=>'<button type="button" class="queue-row" data-queue-index="'+i+'"><img src="'+escapeAttr(v.thumbnail||'')+'" alt=""><span><b>'+escapeHtml(v.title)+'</b><br><small>'+escapeHtml(v.channel||'')+'</small></span></button>').join(''):'Очередь появится после выбора плейлиста.';}
-    $('youtubeQueue').addEventListener('click',event=>{const row=event.target.closest('[data-queue-index]');if(!row)return;const index=Number(row.dataset.queueIndex);const item=youtubeQueue[index];if(!item)return;currentVideoId=item.id;$('nowTitle').textContent=item.title||'YouTube';$('nowChannel').textContent=item.channel||'';showPage('player');const ids=youtubeQueue.map(v=>v.id).filter(Boolean);runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:index}));});
+    $('youtubeQueue').addEventListener('click',event=>{const row=event.target.closest('[data-queue-index]');if(!row)return;const index=Number(row.dataset.queueIndex);const item=youtubeQueue[index];if(!item)return;currentVideoId=item.id;$('nowTitle').textContent=item.title||'YouTube';$('nowChannel').textContent=item.channel||'';publishQueue();showPage('player');const ids=youtubeQueue.map(v=>v.id).filter(Boolean);runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:index}));});
     function setPlayerTab(tab){
-      activePlayerTab=tab;try{sessionStorage.setItem(PLAYER_TAB_KEY,tab);}catch(_){}document.querySelectorAll('[data-player-tab]').forEach(b=>b.classList.toggle('active',b.dataset.playerTab===tab));['video','comments','related','queue'].forEach(k=>$(k+'Panel')?.classList.toggle('hidden',k!==tab));if(tab==='comments')loadComments();if(tab==='related')loadRelated();}
+      activePlayerTab=tab;writeSaved(PLAYER_TAB_KEY,tab);document.querySelectorAll('[data-player-tab]').forEach(b=>b.classList.toggle('active',b.dataset.playerTab===tab));['video','comments','related','queue'].forEach(k=>$(k+'Panel')?.classList.toggle('hidden',k!==tab));if(tab==='comments')loadComments();if(tab==='related')loadRelated();}
     document.querySelectorAll('[data-player-tab]').forEach(b=>b.addEventListener('click',()=>setPlayerTab(b.dataset.playerTab)));
     var likedVideoId=null,relatedFor=null,aspectFor=null,aspectCache={};
     function syncVideoSide(){
@@ -721,7 +738,7 @@
         card.innerHTML = '<img loading="lazy" src="' + escapeAttr(playlist.thumbnail) + '" alt=""><div><h3>' + escapeHtml(playlist.title) + '</h3><p>' + playlist.count + ' видео · ' + escapeHtml(playlist.privacy) + '</p></div>';
         card.addEventListener('click', () => {
           selectedPlaylistId = playlist.id;
-          try { sessionStorage.setItem('duosound.youtube.playlist-id.v1', playlist.id); } catch (_) {}
+          writeSaved('duosound.youtube.playlist-id.v1', playlist.id);
           loadPlaylist(playlist);
         });
         $('playlistsGrid').appendChild(card);
@@ -754,6 +771,8 @@
       }
     }
     async function loadPlaylist(playlist, force = false) {
+      selectedPlaylistId=playlist.id;
+      writeSaved('duosound.youtube.playlist-id.v1',playlist.id);
       showPage('playlist');
       $('playlistTitle').textContent = playlist.title;
       $('playlistVideos').innerHTML = '<div class="player-actions"><button class="primary" id="playWholePlaylist">▶ Слушать плейлист</button><button class="ghost" id="shuffleWholePlaylist">🔀 Перемешать плейлист</button></div><div class="grid" id="playlistVideoCards"></div>';
@@ -766,6 +785,7 @@
           writePlaylistCache('playlist:' + playlist.id, videos);
         }
         youtubeQueue = videos;
+        persistPlayback();
         renderVideos($('playlistVideoCards'), videos);
         persistPlayback();
         publishQueue();
