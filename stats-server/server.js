@@ -469,7 +469,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
        GROUP BY track, artist, youtube_video_id
        HAVING COUNT(*) FILTER (WHERE seconds_played >= 30) > 0
        ORDER BY plays DESC, last_played DESC
-       LIMIT 30`,
+       LIMIT 500`,
       [userId]
     );
     const seeds = history.rows;
@@ -481,7 +481,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const seenIds = new Set(seeds.map(item => item.youtube_video_id).filter(Boolean));
     const seed = seeds[0];
     const artist = String(seed.artist || '').trim();
-    const title = String(seed.track || '').replace(/\\s+—\\s+.*$/, '').trim();
+    const title = String(seed.track || '').replace(/\s+—\s+.*$/, '').trim();
     const query = [artist, title, 'music'].filter(Boolean).join(' ').slice(0, 95);
     const pref = await pool.query('SELECT region FROM account_preferences WHERE google_id=$1', [userId]);
     const region = pref.rows[0]?.region || 'FI';
