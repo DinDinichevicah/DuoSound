@@ -6,6 +6,12 @@ const path = require('path');
 
 const app = express();
 app.set('trust proxy', 1);
+// YouTube's embedded player requires an HTTP Referer identifying the embedding site.
+// Keep the policy permissive enough for cross-origin YouTube iframe requests.
+app.use((req, res, next) => {
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 
 // Serve the complete DuoSound website and API from the same origin.
