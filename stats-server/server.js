@@ -31,10 +31,14 @@ app.use((req, res, next) => {
   next();
 });
 
+if (!process.env.DATABASE_URL) {
+  console.error('FATAL: DATABASE_URL is not configured. DuoSound cannot persist data without PostgreSQL.');
+}
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
 });
+pool.on('error', (error) => console.error('Unexpected PostgreSQL pool error:', error.message));
 
 const PORT = process.env.PORT || 10000;
 const COOKIE_SECURE = process.env.COOKIE_SECURE === 'false' ? false : true;
@@ -110,7 +114,7 @@ async function currentSession(req) {
   const id = req.cookies?.[SESSION_COOKIE] || readCookie(req, SESSION_COOKIE);
   if (!id) return null;
   const result = await pool.query(
-    'SELECT session_id, email, name, picture, tokens FROM user_sessions WHERE session_id = $1 AND expires_at > now()',
+    'SELECT session_id, google_id, email, name, picture, tokens FROM user_sessions WHERE session_id = $1 AND expires_at > now()',
     [id]
   );
   return result.rows[0] || null;
@@ -188,6 +192,7 @@ async function init() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS user_sessions (
       session_id TEXT PRIMARY KEY,
+      google_id TEXT,
       email TEXT,
       name TEXT,
       picture TEXT,
@@ -196,10 +201,14 @@ async function init() {
       expires_at TIMESTAMPTZ NOT NULL
     )
   `);
+  await pool.query('ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS google_id TEXT');
   await pool.query('CREATE INDEX IF NOT EXISTS user_sessions_expiry_idx ON user_sessions (expires_at)');
+  await pool.query('CREATE INDEX IF NOT EXISTS user_sessions_google_id_idx ON user_sessions (google_id)');
+  // Preferences belong to the Google account, not to a temporary login session.
+  // This table intentionally has no cascading FK to user_sessions, so logout cannot erase them.
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS user_preferences (
-      session_id TEXT PRIMARY KEY REFERENCES user_sessions(session_id) ON DELETE CASCADE,
+    CREATE TABLE IF NOT EXISTS account_preferences (
+      google_id TEXT PRIMARY KEY,
       region TEXT NOT NULL DEFAULT 'FI',
       music_channels JSONB NOT NULL DEFAULT '[]'::jsonb,
       updated_at TIMESTAMPTZ DEFAULT now()
@@ -207,7 +216,15 @@ async function init() {
   `);
 }
 
-app.get('/health', (req, res) => res.json({ ok: true }));
+app.get('/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true, database: 'connected' });
+  } catch (error) {
+    console.error('Health check database failure:', error.message);
+    res.status(503).json({ ok: false, database: 'disconnected' });
+  }
+});
 
 // Google OAuth: the application never receives or stores the user's Google password.
 app.get('/auth/google', (req, res) => {
@@ -251,10 +268,11 @@ app.get('/auth/google/callback', async (req, res) => {
     const sessionId = crypto.randomBytes(32).toString('hex');
 
     await pool.query(
-      `INSERT INTO user_sessions (session_id, email, name, picture, tokens, expires_at)
-       VALUES ($1, $2, $3, $4, $5, now() + interval '30 days')`,
+      `INSERT INTO user_sessions (session_id, google_id, email, name, picture, tokens, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now() + interval '30 days')`,
       [
         sessionId,
+        String(profile.data.id || ''),
         profile.data.email || null,
         profile.data.name || null,
         profile.data.picture || null,
@@ -289,7 +307,7 @@ app.get('/api/account', requireSession, (req, res) => {
 // User choices live on the server and follow the signed-in DuoSound account.
 app.get('/api/preferences', requireSession, async (req, res) => {
   try {
-    const result = await pool.query('SELECT region, music_channels FROM user_preferences WHERE session_id = $1', [req.duoSession.session_id]);
+    const result = await pool.query('SELECT region, music_channels FROM account_preferences WHERE google_id = $1', [req.duoSession.google_id]);
     const row = result.rows[0] || {};
     res.json({ region: row.region || 'FI', musicChannels: row.music_channels || [] });
   } catch (error) {
@@ -305,12 +323,13 @@ app.put('/api/preferences', requireSession, async (req, res) => {
   const musicChannels = [...new Set(channels.filter(item => typeof item === 'string' && /^[a-zA-Z0-9_-]{6,40}$/.test(item)))].slice(0, 100);
   if (!allowedRegions.has(region)) return res.status(400).json({ error: 'invalid_region' });
   try {
+    if (!req.duoSession.google_id) return res.status(401).json({ error: 'account_identity_missing', message: 'Please sign in again to save account preferences.' });
     const result = await pool.query(
-      `INSERT INTO user_preferences (session_id, region, music_channels)
+      `INSERT INTO account_preferences (google_id, region, music_channels)
        VALUES ($1, $2, $3::jsonb)
-       ON CONFLICT (session_id) DO UPDATE SET region = EXCLUDED.region, music_channels = EXCLUDED.music_channels, updated_at = now()
+       ON CONFLICT (google_id) DO UPDATE SET region = EXCLUDED.region, music_channels = EXCLUDED.music_channels, updated_at = now()
        RETURNING region, music_channels`,
-      [req.duoSession.session_id, region, JSON.stringify(musicChannels)]
+      [req.duoSession.google_id, region, JSON.stringify(musicChannels)]
     );
     res.json({ region: result.rows[0].region, musicChannels: result.rows[0].music_channels });
   } catch (error) {
@@ -542,8 +561,14 @@ app.post('/manual', requireStatsAuth, async (req, res) => {
 });
 
 
-app.listen(PORT, () => console.log('DuoSound API on port ' + PORT));
+async function start() {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required; refusing to start without durable storage.');
+  await init();
+  await pool.query('SELECT 1');
+  app.listen(PORT, () => console.log('DuoSound API on port ' + PORT + ' — PostgreSQL ready'));
+}
 
-init()
-  .then(() => console.log('Database ready'))
-  .catch((err) => console.error('Database error:', err.message));
+start().catch((error) => {
+  console.error('DuoSound startup failed:', error.message);
+  process.exit(1);
+});
