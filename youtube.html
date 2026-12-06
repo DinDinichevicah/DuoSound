@@ -159,15 +159,17 @@
     let ytPlayerReady = false;
     let pendingYoutubeAction = null;
     let youtubeSession = null;
+    let youtubeTimer = null;
     function finishYoutubeSession(finished = false) {
-      if (!youtubeSession || youtubeSession.reported) { youtubeSession = null; return; }
-      if (youtubeSession.playingSince) {
-        youtubeSession.seconds += (Date.now() - youtubeSession.playingSince) / 1000;
-        youtubeSession.playingSince = 0;
-      }
+      if (!youtubeSession) return;
       const session = youtubeSession;
       youtubeSession = null;
-      if (session.seconds < 30 && !finished) return;
+      if (youtubeTimer) { clearInterval(youtubeTimer); youtubeTimer = null; }
+      if (session.playingSince) {
+        session.seconds += (Date.now() - session.playingSince) / 1000;
+        session.playingSince = 0;
+      }
+      if (session.reported || (session.seconds < 30 && !finished)) return;
       session.reported = true;
       fetch(API + '/plays', {
         method: 'POST', credentials: 'include',
@@ -200,8 +202,8 @@
     function onYoutubeStateChange(event) {
       if (event.data === YT.PlayerState.PLAYING) {
         beginYoutubeSession();
-        if (youtubeSession && !youtubeSession.timer) {
-          youtubeSession.timer = setInterval(() => {
+        if (youtubeSession && !youtubeTimer) {
+          youtubeTimer = setInterval(() => {
             if (!youtubeSession || !youtubeSession.playingSince) return;
             const now = Date.now();
             youtubeSession.seconds += (now - youtubeSession.playingSince) / 1000;
