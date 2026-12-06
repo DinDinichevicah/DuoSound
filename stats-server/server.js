@@ -512,10 +512,14 @@ app.get('/api/playlists/:playlistId/videos', requireSession, async (req, res) =>
 });
 
 
+const relatedCache = new Map();
+const aspectCache = new Map();
 app.get('/api/videos/:videoId/related', async (req, res) => {
   try {
     const videoId = String(req.params.videoId || '');
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
+    const cachedRelated = relatedCache.get(videoId);
+    if (cachedRelated && Date.now() - cachedRelated.at < 12 * 3600 * 1000) return res.json({ items: cachedRelated.items });
     const session = await currentSession(req);
     const youtube = session ? authenticatedYoutube(session) : google.youtube({ version: 'v3', auth: process.env.YOUTUBE_API_KEY });
     const details = await youtube.videos.list({ part: 'snippet', id: videoId, maxResults: 1 });
@@ -524,12 +528,38 @@ app.get('/api/videos/:videoId/related', async (req, res) => {
     // relatedToVideoId was deprecated by YouTube; use title + channel as a discovery query instead.
     const query = [snippet.title, snippet.channelTitle].filter(Boolean).join(' ').slice(0, 180);
     const response = await youtube.search.list({ part: 'snippet', q: query, type: 'video', maxResults: 18, regionCode: 'FI', safeSearch: 'moderate' });
-    res.json({ items: (response.data.items || []).map(item => ({
+    const items = (response.data.items || []).map(item => ({
       id: item.id?.videoId, title: item.snippet?.title || '', channel: item.snippet?.channelTitle || '',
       thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || ''
-    })).filter(item => item.id && item.id !== videoId) });
+    })).filter(item => item.id && item.id !== videoId);
+    relatedCache.set(videoId, { at: Date.now(), items });
+    if (relatedCache.size > 500) relatedCache.delete(relatedCache.keys().next().value);
+    res.json({ items });
   } catch (error) {
     const result = safeError(error); res.status(result.status).json({ error: 'related_videos_failed', message: result.message });
+  }
+});
+
+// Real aspect ratio of a video (via YouTube oEmbed) so the player window can match it.
+app.get('/api/videos/:videoId/aspect', async (req, res) => {
+  const videoId = String(req.params.videoId || '');
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
+  const cached = aspectCache.get(videoId);
+  if (cached) return res.json({ ratio: cached });
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const response = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + videoId), { signal: controller.signal });
+    clearTimeout(timer);
+    if (!response.ok) throw new Error('oembed_' + response.status);
+    const data = await response.json();
+    const ratio = Number(data.width) / Number(data.height);
+    if (!(ratio > 0.4 && ratio < 2.6)) throw new Error('bad_ratio');
+    aspectCache.set(videoId, ratio);
+    if (aspectCache.size > 2000) aspectCache.delete(aspectCache.keys().next().value);
+    res.json({ ratio });
+  } catch (_) {
+    res.json({ ratio: 16 / 9 });
   }
 });
 
