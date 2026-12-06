@@ -527,7 +527,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       .sort((a, b) => b[1] - a[1]);
     const topSeeds = musicSeeds.slice(0, Math.min(10, musicSeeds.length));
     const seed = topSeeds[Math.floor(Math.random() * topSeeds.length)];
-    const seedArtist = String(seed.artist || '').trim();
+    const seedArtist = String(seed.track || '').includes('|') ? '' : String(seed.artist || '').trim();
     const seedTrack = songTitle(seed.track);
 
     const scoreCandidate = (videoTitle, channel, source, publishedAt) => {
@@ -561,7 +561,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
         const ageDays = Math.max(0, (Date.now() - published) / 86400000);
         score += Math.max(0, 2 - ageDays / 60);
       }
-      return score;
+      return score + Math.random() * 1.25;
     };
 
     const youtube = authenticatedYoutube(req.duoSession);
@@ -591,10 +591,11 @@ app.get('/api/jam', requireSession, async (req, res) => {
 
     // Primary discovery: search YouTube's Music category using the listener's
     // strongest artists. One search call per refresh keeps quota predictable.
-    const discoveryNames = rankedArtists.slice(0, 3).map(([name]) => name);
-    const discoveryQuery = discoveryNames.length
-      ? discoveryNames.map(name => '"' + name.replace(/"/g, '') + '"').join(' OR ') + ' music'
-      : seedTrack + ' official audio';
+    // Search around the randomly selected musical seed, so refreshes can
+    // explore different parts of the listener's taste instead of one fixed query.
+    const discoveryQuery = seedArtist
+      ? '"' + seedArtist.replace(/"/g, '') + '" music'
+      : '"' + seedTrack.replace(/"/g, '') + '" music';
     try {
       const discovered = await youtube.search.list({
         part: 'snippet',
@@ -709,7 +710,6 @@ app.get('/api/jam', requireSession, async (req, res) => {
     for (const item of ranked) {
       const channelKey = normalize(item.channel) || item.id;
       if ((channelCounts.get(channelKey) || 0) >= 2) continue;
-      const titleTokens = tokens(item.title);
       const matchedArtist = rankedArtists
         .map(([name]) => name)
         .find(name => normalize(item.title + ' ' + item.channel).includes(normalize(name)));
