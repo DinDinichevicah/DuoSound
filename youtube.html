@@ -49,8 +49,8 @@
     </main>
   </div>
   <script>
-    // The API is kept separate so the static frontend can be hosted independently.
-    const API = window.DUOSOUND_API_URL || 'https://duosound.onrender.com';
+    // Website and API share one origin; relative paths keep deployment portable.
+    const API = window.DUOSOUND_API_URL || '';
     const $ = (id) => document.getElementById(id);
     const statusBox = $('status');
     let currentPage = 'home';
