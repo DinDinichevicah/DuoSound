@@ -196,6 +196,7 @@ async function requireSession(req, res, next) {
     const session = await currentSession(req);
     if (!session) return res.status(401).json({ error: 'not_signed_in' });
     await ensureGoogleIdentity(session);
+    await ensureProfile(session);
     req.duoSession = session;
     next();
   } catch (error) {
