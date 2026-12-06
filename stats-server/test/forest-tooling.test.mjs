@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = JSON.parse(await readFile(path.join(root, 'fixtures/songs300.json'), 'utf8'));
-const source = await readFile(path.resolve(root, '../../forest3d.html'), 'utf8');
+const source = await readFile(path.resolve(root, '../forest3d.html'), 'utf8');
 const deployed = await readFile(path.join(root, 'public/forest3d.html'), 'utf8');
 
 test('fixture contains 300 unique tracks with valid plays and moods', () => {
