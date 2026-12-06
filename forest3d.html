@@ -17,7 +17,13 @@
   #box { position: fixed; display: none; border: 1px dashed #ffe066; background: rgba(255,224,102,.15); pointer-events: none; z-index: 3; }
   #bar button, #bar select { padding: 6px; border-radius: 6px; border: 0; }
   /* The embedded forest is a clean immersive view; keep developer controls only on standalone page. */
-  body.embed #ui, body.embed #bar, body.embed #help { display: none !important; }
+  body.embed #ui, body.embed #help { display: none !important; }
+  body.embed #bar .row:nth-child(2){display:none!important}
+  body.embed #bar{left:50%;right:auto;bottom:14px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 20px);padding:7px 10px;border:1px solid #554366;border-radius:16px;background:rgba(18,16,25,.82);backdrop-filter:blur(16px);box-shadow:0 12px 40px #0007}
+  body.embed #bar .row{justify-content:center;gap:5px}
+  body.embed #bar button{background:#282333;color:#f4eaff;border:1px solid #50415f;padding:8px 10px;border-radius:10px;font-size:12px}
+  body.embed #bar #rotBtn{display:none}
+  @media(max-width:560px){body.embed #bar{width:calc(100vw - 20px)}body.embed #bar button{flex:1;padding:8px 4px;font-size:11px}}
 </style>
 <script type="importmap">
 { "imports": {
@@ -1014,7 +1020,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.shiftKey || boxMode) return; // здесь выделение областью
   const name = pick(e); if (!name) return;
   if (selectMode) { setSelected(name, !selected.has(name)); return; }
-  if (remoteForestMode) { hold = { name, start: performance.now(), startPlays: songs.get(name).plays, plays: songs.get(name).plays, acc: 0, remote: true }; controls.enabled = false; return; }
+  if (remoteForestMode || embed) { hold = { name, start: performance.now(), startPlays: songs.get(name).plays, plays: songs.get(name).plays, acc: 0, remote: true }; controls.enabled = false; return; }
   if (pendingEdit && pendingEdit.name === name) { clearTimeout(pendingEdit.timer); pendingEdit = null; focusOn(name); return; }
   const s = songs.get(name);
   hold = { name, start: performance.now(), startPlays: s.plays, plays: s.plays, acc: 0 };
@@ -1029,7 +1035,7 @@ addEventListener('pointerup', () => {
   if (!hold) return;
   clearInterval(hold.timer);
   const h = hold; hold = null; controls.enabled = true;
-  if (h.remote) { controls.enabled = true; window.parent.postMessage({ type: 'duosound:tree-select', name: h.name, plays: h.startPlays, remote: true }, location.origin); return; }
+  if (h.remote) { controls.enabled = true; window.parent.postMessage({ type: 'duosound:tree-select', name: h.name, plays: h.startPlays, remote: remoteForestMode }, location.origin); return; }
   if (h.plays === h.startPlays && performance.now() - h.start < 300) {
     window.parent.postMessage({ type: 'duosound:tree-select', name: h.name, plays: h.startPlays, remote: remoteForestMode }, location.origin);
   } else {
