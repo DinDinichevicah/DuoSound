@@ -10,7 +10,9 @@
   #ui input, #ui select, #ui button { padding: 6px; border-radius: 6px; border: 0; }
   #info { font-size: 13px; opacity: .85; margin-left: auto; }
   canvas { display: block; }
-  #bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; z-index: 2; }
+  #bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #help { position: fixed; right: 8px; bottom: 96px; max-width: 320px; background: rgba(0,0,0,.8); color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.5; display: none; z-index: 5; }
   #tip { position: fixed; display: none; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 13px; pointer-events: none; z-index: 4; }
   #box { position: fixed; display: none; border: 1px dashed #ffe066; background: rgba(255,224,102,.15); pointer-events: none; z-index: 3; }
   #bar button, #bar select { padding: 6px; border-radius: 6px; border: 0; }
@@ -36,16 +38,34 @@
 </div>
 <div id="box"></div>
 <div id="tip"></div>
+<div id="help">
+  <b>Управление просмотром</b><br>
+  Левая кнопка — вращать, правая или два пальца — двигать, колесо или щипок — масштаб.<br>
+  Двойной клик по дереву — подлететь к нему. Стрелки — двигать.<br>
+  <b>F</b> — весь экран, <b>R</b> — весь лес, <b>T</b> — вид сверху, <b>Esc</b> — выйти из полного экрана.<br>
+  Зажать дерево — растёт, короткий клик — ввести число.
+</div>
 <div id="bar">
-  <button id="selBtn">Выделять деревья: выкл</button>
-  <button id="boxBtn">Область: выкл</button>
-  <button id="fitBtn">Показать весь лес</button>
-  <button data-r="10,50">10–50</button>
-  <button data-r="50,100">50–100</button>
-  <button data-r="100,300">100–300</button>
-  <button data-r="500,1000">500–1000</button>
-  <button id="clearSel">Снять выделение</button>
-  <label>Скорость роста: <select id="speed"><option value="10">10 в сек</option><option value="30">30 в сек</option><option value="100">100 в сек</option><option value="300">300 в сек</option><option value="1000">1000 в сек</option></select></label>
+  <div class="row">
+    <button id="fitBtn">Весь лес</button>
+    <button id="topBtn">Сверху</button>
+    <button id="bigBtn">К самому большому</button>
+    <button id="rotBtn">Автовращение: выкл</button>
+    <button id="zinBtn">+</button>
+    <button id="zoutBtn">−</button>
+    <button id="fsBtn">На весь экран</button>
+    <button id="helpBtn">?</button>
+  </div>
+  <div class="row">
+    <button id="selBtn">Выделять деревья: выкл</button>
+    <button id="boxBtn">Область: выкл</button>
+    <button data-r="10,50">10–50</button>
+    <button data-r="50,100">50–100</button>
+    <button data-r="100,300">100–300</button>
+    <button data-r="500,1000">500–1000</button>
+    <button id="clearSel">Снять выделение</button>
+    <label>Скорость роста: <select id="speed"><option value="10">10 в сек</option><option value="30">30 в сек</option><option value="100">100 в сек</option><option value="300">300 в сек</option><option value="1000">1000 в сек</option></select></label>
+  </div>
 </div>
 
 <script type="module">
@@ -486,7 +506,7 @@ function makePoints(n, R, cy, color, size, r, kind) {
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x16261f);
 scene.fog = new THREE.Fog(0x16261f, 80, 220);
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 500);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1500);
 camera.position.set(0, 30, 60);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -511,6 +531,16 @@ try {
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 4, 0);
+controls.enableDamping = true;          // плавное торможение
+controls.dampingFactor = 0.08;
+controls.rotateSpeed = 0.7;
+controls.screenSpacePanning = false;    // двигаться вдоль земли, а не уезжать вверх
+controls.zoomToCursor = true;           // колесо приближает к тому месту, куда указывает мышь
+controls.maxPolarAngle = Math.PI / 2 - 0.03;   // нельзя уйти под землю
+controls.minDistance = 4;
+controls.maxDistance = 600;
+controls.autoRotateSpeed = 0.6;
+controls.listenToKeyEvents(window);     // стрелки двигают лес
 controls.update();
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x224433, 1.0));
@@ -615,11 +645,10 @@ function layout() {
 }
 
 // камера: показать весь лес сразу
-function fitCamera() {
-  const R = forestR + 5;
-  camera.position.set(0, 14 + R * 0.75, 10 + R * 1.1);
-  controls.target.set(0, 2, 0);
-  controls.update();
+function fitCamera(instant = false) {
+  const R = forestR + 5, pos = [0, 14 + R * 0.75, 10 + R * 1.1];
+  if (instant) { camera.position.set(pos[0], pos[1], pos[2]); controls.target.set(0, 2, 0); controls.update(); }
+  else flyTo(pos, [0, 2, 0]);
 }
 
 // анимация частиц и светлячков
@@ -644,6 +673,19 @@ function animatePoints(t) {
   }
 }
 
+// плавный перелёт камеры
+let fly = null;
+function flyTo(pos, target, ms = 700) {
+  fly = { t0: performance.now(), ms, p0: camera.position.clone(), q0: controls.target.clone(), p1: new THREE.Vector3(pos[0], pos[1], pos[2]), q1: new THREE.Vector3(target[0], target[1], target[2]) };
+}
+function stepFly(now) {
+  if (!fly) return;
+  const k = Math.min(1, (now - fly.t0) / fly.ms), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  camera.position.lerpVectors(fly.p0, fly.p1, e);
+  controls.target.lerpVectors(fly.q0, fly.q1, e);
+  if (k >= 1) fly = null;
+}
+
 // вдали у деревьев рисуется меньше листьев: так лес с тысячами листьев не тормозит
 function updateLOD() {
   for (const s of songs.values()) {
@@ -659,6 +701,7 @@ const clock = new THREE.Clock();
 let frameN = 0;
 function loop() {
   requestAnimationFrame(loop);
+  stepFly(performance.now());
   controls.update();
   animatePoints(clock.getElapsedTime());
   if (frameN++ % 20 === 0) updateLOD();
@@ -689,7 +732,7 @@ if (embed) $('ui').style.display = 'none';
 window.addEventListener('message', (e) => {
   const d = e.data || {};
   if (d.type === 'upsert') setSong(d.name, d.plays, d.mood);
-  if (d.type === 'bulk') { for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); fitCamera(); }
+  if (d.type === 'bulk') { for (const it of d.items) setSong(it.name, it.plays, it.mood, false); layout(); fitCamera(true); }
 });
 if (embed) parent.postMessage({ type: 'ready' }, '*');
 
@@ -730,11 +773,12 @@ document.querySelectorAll('#bar [data-r]').forEach(b => b.onclick = () => {
 });
 
 // удержание дерева — оно растёт; короткое нажатие — ввести число; в режиме выделения — отметить
-let hold = null;
+let hold = null, pendingEdit = null;
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.shiftKey || boxMode) return; // здесь выделение областью
   const name = pick(e); if (!name) return;
   if (selectMode) { setSelected(name, !selected.has(name)); return; }
+  if (pendingEdit && pendingEdit.name === name) { clearTimeout(pendingEdit.timer); pendingEdit = null; focusOn(name); return; }
   const s = songs.get(name);
   hold = { name, start: performance.now(), startPlays: s.plays, plays: s.plays, acc: 0 };
   controls.enabled = false; // не вращать камеру, пока растёт дерево
@@ -749,8 +793,12 @@ addEventListener('pointerup', () => {
   clearInterval(hold.timer);
   const h = hold; hold = null; controls.enabled = true;
   if (h.plays === h.startPlays && performance.now() - h.start < 300) {
-    const v = prompt('Число прослушиваний для «' + h.name + '»', h.startPlays);
-    if (v !== null && v.trim() !== '' && Number.isFinite(Number(v))) setPlays(h.name, Math.max(0, Math.floor(Number(v))), true);
+    // ждём чуть-чуть: если это двойной клик, число вводить не нужно
+    pendingEdit = { name: h.name, timer: setTimeout(() => {
+      pendingEdit = null;
+      const v = prompt('Число прослушиваний для «' + h.name + '»', h.startPlays);
+      if (v !== null && v.trim() !== '' && Number.isFinite(Number(v))) setPlays(h.name, Math.max(0, Math.floor(Number(v))), true);
+    }, 320) };
   } else {
     reportChange(h.name, h.plays);
     layout();
@@ -797,7 +845,6 @@ window.addEventListener('pointerup', (e) => {
 });
 
 // ================= ПОДСКАЗКА И КАМЕРА =================
-$('fitBtn').onclick = fitCamera;
 const MOOD_RU = { energetic: 'энергичное', sad: 'грустное', calm: 'спокойное' };
 const tipEl = $('tip');
 let tipT = 0;
@@ -817,6 +864,61 @@ renderer.domElement.addEventListener('pointermove', (e) => {
     tipEl.textContent = best.name + ' · ' + best.plays + ' · ' + best.species + ' · ' + MOOD_RU[best.mood];
     Object.assign(tipEl.style, { display: 'block', left: (e.clientX + 14) + 'px', top: (e.clientY + 14) + 'px' });
   } else tipEl.style.display = 'none';
+});
+
+// ================= УДОБНЫЙ ПРОСМОТР =================
+controls.addEventListener('start', () => { fly = null; });   // как только трогаешь камеру, перелёт прекращается
+
+function focusOn(name) {
+  const s = songs.get(name); if (!s) return;
+  const p = s.group.position, d = 9 + radiusOf(s.plays) * 2.2;
+  flyTo([p.x + d * 0.6, 4 + d * 0.5, p.z + d * 0.8], [p.x, 3, p.z]);
+}
+function topView() { flyTo([0.01, (forestR + 5) * 1.5 + 25, 0.01], [0, 0, 0]); }
+function biggest() {
+  let best = null;
+  for (const s of songs.values()) if (!best || s.plays > best.plays) best = s;
+  if (best) focusOn(best.name);
+}
+function zoomBy(f) {
+  const off = camera.position.clone().sub(controls.target).multiplyScalar(f), p = controls.target.clone().add(off);
+  flyTo([p.x, p.y, p.z], [controls.target.x, controls.target.y, controls.target.z], 250);
+}
+
+$('fitBtn').onclick = () => fitCamera();
+$('topBtn').onclick = topView;
+$('bigBtn').onclick = biggest;
+$('zinBtn').onclick = () => zoomBy(0.75);
+$('zoutBtn').onclick = () => zoomBy(1.33);
+$('rotBtn').onclick = () => {
+  controls.autoRotate = !controls.autoRotate;
+  $('rotBtn').textContent = 'Автовращение: ' + (controls.autoRotate ? 'вкл' : 'выкл');
+};
+$('helpBtn').onclick = () => { const h = $('help'); h.style.display = h.style.display === 'block' ? 'none' : 'block'; };
+
+// полный экран: настоящий, а если браузер не даёт (например, на iPhone) — лес растягивается на всю страницу сайта
+let fakeFS = false;
+function updateFSBtn() { $('fsBtn').textContent = (document.fullscreenElement || fakeFS) ? 'Выйти из полного экрана' : 'На весь экран'; }
+async function toggleFS() {
+  if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+  if (fakeFS) { fakeFS = false; parent.postMessage({ type: 'fs', on: false }, '*'); updateFSBtn(); return; }
+  try {
+    if (!document.documentElement.requestFullscreen) throw new Error('нет полноэкранного режима');
+    await document.documentElement.requestFullscreen();
+  } catch (e) {
+    if (embed) { fakeFS = true; parent.postMessage({ type: 'fs', on: true }, '*'); updateFSBtn(); }
+  }
+}
+$('fsBtn').onclick = toggleFS;
+document.addEventListener('fullscreenchange', updateFSBtn);
+
+addEventListener('keydown', (e) => {
+  if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || '') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'f' || k === 'а') toggleFS();
+  else if (k === 'r' || k === 'к') fitCamera();
+  else if (k === 't' || k === 'е') topView();
+  else if (k === 'escape' && fakeFS) toggleFS();
 });
 </script>
 </body>
