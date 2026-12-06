@@ -47,7 +47,7 @@
       <section id="playlistsPage" class="hidden"><div class="hero"><div><h1>Мои плейлисты</h1><p class="muted">Плейлисты твоего YouTube-аккаунта.</p></div><button class="ghost" id="refreshPlaylists">Обновить</button></div><div class="playlist-grid" id="playlistsGrid"></div></section>
       <section id="playlistPage" class="hidden"><button class="ghost" id="backPlaylists">← Все плейлисты</button><h1 id="playlistTitle" style="margin-top:18px"></h1><div class="grid" id="playlistVideos"></div></section>
       <section id="subscriptionsPage" class="hidden"><h1>Мои подписки</h1><p class="muted">Каналы, на которые ты подписан.</p><div class="sublist" id="subscriptionsGrid"></div><h2 class="section-title">Мои музыкальные каналы</h2><p class="muted">Отмечай каналы из подписок — они сохранятся в твоём профиле.</p><div class="sublist" id="musicChannelsGrid"></div></section>
-      <section id="playerPage" class="hidden"><h1>Видеоплеер</h1><div class="urlbar"><input id="playerUrl" placeholder="Ссылка или ID видео YouTube"><button class="primary" id="playUrlBtn">Воспроизвести</button></div><div class="player-wrap"><div><iframe class="video" id="youtubeFrame" title="YouTube player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div></div><div><h2 class="section-title" style="margin-top:0">Как это работает</h2><p class="muted">DuoSound использует официальный встроенный YouTube-плеер. Вход в Google нужен для доступа к твоим плейлистам и подпискам.</p><p class="muted">Некоторые видео могут запрещать воспроизведение на сторонних сайтах — тогда открой их на YouTube.</p></div></div></section>
+      <section id="playerPage" class="hidden"><h1>Видеоплеер</h1><div class="urlbar"><input id="playerUrl" placeholder="Ссылка или ID видео YouTube"><button class="primary" id="playUrlBtn">Воспроизвести</button></div><div class="player-wrap"><div><div class="video" id="youtubePlayerHost" aria-label="YouTube player"></div><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div></div><div><h2 class="section-title" style="margin-top:0">Как это работает</h2><p class="muted">DuoSound использует официальный встроенный YouTube-плеер. Вход в Google нужен для доступа к твоим плейлистам и подпискам.</p><p class="muted">Некоторые видео могут запрещать воспроизведение на сторонних сайтах — тогда открой их на YouTube.</p></div></div></section>
       <section id="localPage" class="hidden"><h1>Локальные аудиофайлы</h1><input type="file" id="picker" accept="audio/*,.flac" multiple><ul id="localList"></ul><audio id="localPlayer" controls style="width:100%"></audio></section>
       <div class="status" id="status"></div>
       <details id="diagnostics" style="margin-top:14px;background:#17171d;border:1px solid #383842;border-radius:12px;padding:12px;color:#ddd">
@@ -347,7 +347,7 @@
     }
     function ensureYoutubePlayer() {
       if (!ytApiReady || ytPlayerReady || ytPlayerInitStarted || currentPage !== 'player') return;
-      const frame = $('youtubeFrame');
+      const frame = $('youtubePlayerHost');
       const rect = frame.getBoundingClientRect();
       const pageStyle = getComputedStyle($('playerPage'));
       if (rect.width < 200 || rect.height < 100 || pageStyle.display === 'none') {
@@ -357,7 +357,7 @@
       ytPlayerInitStarted = true;
       diag('PLAYER_CONSTRUCTOR_START', {api:typeof YT, width:Math.round(rect.width), height:Math.round(rect.height)});
       try {
-        ytPlayer = new YT.Player('youtubeFrame', {
+        ytPlayer = new YT.Player('youtubePlayerHost', {
           playerVars: { enablejsapi: 1, origin: location.origin, playsinline: 1, controls: 1, rel: 0 },
           events: {
             onReady: (event) => {
@@ -386,8 +386,15 @@
       ytApiReady = true;
       ensureYoutubePlayer();
     };
-    $('youtubeFrame').addEventListener('load', () => diag('PLAYER_IFRAME_LOAD', {src:$('youtubeFrame').src}));
-    $('youtubeFrame').addEventListener('error', () => diag('PLAYER_IFRAME_ERROR'));
+    const playerHostObserver = new MutationObserver(() => {
+      const iframe = $('youtubePlayerHost').querySelector('iframe');
+      if (!iframe || iframe.dataset.duoObserved) return;
+      iframe.dataset.duoObserved = '1';
+      diag('PLAYER_IFRAME_CREATED', {src:iframe.src, width:iframe.width, height:iframe.height});
+      iframe.addEventListener('load', () => diag('PLAYER_IFRAME_LOAD', {src:iframe.src}));
+      iframe.addEventListener('error', () => diag('PLAYER_IFRAME_ERROR', {src:iframe.src}));
+    });
+    playerHostObserver.observe($('youtubePlayerHost'), {childList:true,subtree:true});
     function runYoutubeAction(action) {
       ensureYoutubePlayer();
       if (!ytApiReady || !ytPlayerReady || !ytPlayer) {
@@ -398,7 +405,7 @@
             youtubeApiTimeout = null;
             if (!ytApiReady || !ytPlayerReady) {
               const script = $('youtubeApiScript');
-              diag('PLAYER_STARTUP_TIMEOUT', {apiReady:ytApiReady, playerReady:ytPlayerReady, scriptExists:!!script, scriptSrc:script?.src, ytGlobal:!!window.YT, iframeSrc:$('youtubeFrame')?.src || '', online:navigator.onLine, referrer:document.referrer});
+              diag('PLAYER_STARTUP_TIMEOUT', {apiReady:ytApiReady, playerReady:ytPlayerReady, scriptExists:!!script, scriptSrc:script?.src, ytGlobal:!!window.YT, iframeSrc:$('youtubePlayerHost')?.querySelector('iframe')?.src || '', hostChildren:$('youtubePlayerHost')?.childElementCount || 0, online:navigator.onLine, referrer:document.referrer});
               status('YouTube-плеер не загрузился. Открой «Диагностика YouTube» ниже и скопируй логи.');
             }
           }, 12000);
