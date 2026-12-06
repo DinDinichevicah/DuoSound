@@ -247,8 +247,7 @@ async function init() {
     )
   `);
   await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS event_id TEXT');
-  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');
-  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
+  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS google_id TEXT');  await pool.query('ALTER TABLE plays ADD COLUMN IF NOT EXISTS youtube_video_id TEXT');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_video_idx ON plays (google_id, youtube_video_id) WHERE youtube_video_id IS NOT NULL');  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS plays_event_id_unique_idx ON plays (event_id) WHERE event_id IS NOT NULL');  await pool.query('CREATE INDEX IF NOT EXISTS plays_google_started_idx ON plays (google_id, started_at DESC)');
   await pool.query('CREATE INDEX IF NOT EXISTS plays_google_track_idx ON plays (google_id, track)');
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tracks (track TEXT PRIMARY KEY)
@@ -485,7 +484,51 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const seed = seeds[0];
     const artist = String(seed.artist || '').trim();
     const title = String(seed.track || '').replace(/\\s+—\\s+.*$/, '').trim();
-    const historyArtists = [...new Set(seeds.map(item => String(item.artist || '').trim()).filter(Boolean))];
+    // DuoSound recommendation model: use listening history to rank candidates.
+    const normalizeTasteText = value => String(value || '').toLocaleLowerCase()
+      .normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+      .replace(/[^a-zа-яё0-9]+/gi, ' ').trim();
+    const tasteTokens = value => normalizeTasteText(value).split(/\\s+/).filter(token => token.length >= 3);
+    const artistProfile = new Map();
+    const trackTermWeights = new Map();
+    const stopWords = new Set(['the','and','feat','with','official','audio','video','music','remix','live','lyrics','песня','музыка','клип']);
+    for (const row of seeds) {
+      const artistName = String(row.artist || '').trim();
+      const playWeight = Math.max(1, Number(row.plays || 1));
+      if (artistName) artistProfile.set(artistName, (artistProfile.get(artistName) || 0) + playWeight);
+      const artistTokens = new Set(tasteTokens(artistName));
+      for (const token of tasteTokens(row.track)) {
+        if (artistTokens.has(token) || stopWords.has(token)) continue;
+        trackTermWeights.set(token, (trackTermWeights.get(token) || 0) + playWeight);
+      }
+    }
+    const scoreCandidate = (videoTitle, channel, source, publishedAt, sourceWeight) => {
+      const titleText = normalizeTasteText(videoTitle);
+      const channelText = normalizeTasteText(channel);
+      const candidateTokens = new Set(tasteTokens(titleText + ' ' + channelText));
+      let score = sourceWeight + (source === 'subscription' ? 2 : 0);
+      for (const [name, plays] of artistProfile) {
+        const normalizedArtist = normalizeTasteText(name);
+        if (!normalizedArtist || normalizedArtist.length < 3) continue;
+        const artistTokens = tasteTokens(name);
+        const strength = Math.min(10, 3 + Math.log2(plays + 1) * 1.5);
+        if (titleText.includes(normalizedArtist)) score += strength * 1.8;
+        else if (channelText.includes(normalizedArtist)) score += strength * 1.5;
+        else if (artistTokens.length) {
+          const overlap = artistTokens.filter(token => candidateTokens.has(token)).length / artistTokens.length;
+          if (overlap >= 0.5) score += strength * overlap * 0.7;
+        }
+      }
+      for (const [token, plays] of trackTermWeights) {
+        if (candidateTokens.has(token)) score += Math.min(5, 1 + Math.log2(plays + 1));
+      }
+      const published = Date.parse(publishedAt || '');
+      if (Number.isFinite(published)) {
+        const ageDays = Math.max(0, (Date.now() - published) / 86400000);
+        score += Math.max(0, 3 - ageDays / 30);
+      }
+      return score + Math.random() * 1.5;
+    };
     const youtube = authenticatedYoutube(req.duoSession);
     const candidates = new Map();
     const addItems = (items, source, weight = 0) => {
@@ -496,11 +539,12 @@ app.get('/api/jam', requireSession, async (req, res) => {
         const channel = snippet.videoOwnerChannelTitle || snippet.channelTitle || '';
         const videoTitle = snippet.title || '';
         if (!videoTitle || /deleted video|private video|удалённое видео/i.test(videoTitle)) continue;
-        const haystack = (videoTitle + ' ' + channel).toLocaleLowerCase();
-        const matchedArtists = historyArtists.filter(name => name.length > 2 && haystack.includes(name.toLocaleLowerCase())).length;
-        candidates.set(id, {          id,
-          title: videoTitle,          channel,
-          thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',          score: weight + matchedArtists * 8 + (source === 'subscription' ? 3 : 0),
+        candidates.set(id, {
+          id,
+          title: videoTitle,
+          channel,
+          thumbnail: snippet.thumbnails?.medium?.url || snippet.thumbnails?.default?.url || '',
+          score: scoreCandidate(videoTitle, channel, source, snippet.publishedAt || '', weight),
           source,
           publishedAt: snippet.publishedAt || ''
         });
@@ -593,13 +637,26 @@ app.get('/api/jam', requireSession, async (req, res) => {
       if (!duration || duration <= 180 || taggedShort) candidates.delete(id);
     }
 
-    const items = [...candidates.values()]
-      // Keep relevance as the main signal, but add controlled randomness so
-      // explicit refreshes can surface different videos from the same pool.
-      .sort((a, b) => (b.score + Math.random() * 8) - (a.score + Math.random() * 8) ||
-        String(b.publishedAt).localeCompare(String(a.publishedAt)))
-      .slice(0, 18)
-      .map(({ score, source, publishedAt, ...item }) => item);
+    const ranked = [...candidates.values()]
+      .sort((a, b) => b.score - a.score || String(b.publishedAt).localeCompare(String(a.publishedAt)));
+    // Diversity pass: avoid letting one channel occupy the whole Jam.
+    const selected = [];
+    const channelCounts = new Map();
+    for (const item of ranked) {
+      const channelKey = item.channel || item.id;
+      if ((channelCounts.get(channelKey) || 0) >= 3) continue;
+      selected.push(item);
+      channelCounts.set(channelKey, (channelCounts.get(channelKey) || 0) + 1);
+      if (selected.length >= 18) break;
+    }
+    if (selected.length < 18) {
+      for (const item of ranked) {
+        if (selected.some(chosen => chosen.id === item.id)) continue;
+        selected.push(item);
+        if (selected.length >= 18) break;
+      }
+    }
+    const items = selected.map(({ score, source, publishedAt, ...item }) => item);
     const data = {
       items,
       seed: { track: title || seed.track, artist, plays: Number(seed.plays || 0) },
@@ -747,8 +804,7 @@ app.get('/api/videos/:videoId/comments', requireSession, async (req, res) => {
     const videoId = String(req.params.videoId || '');
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return res.status(400).json({ error: 'invalid_video_id' });
     const youtube = authenticatedYoutube(req.duoSession);
-    const response = await youtube.commentThreads.list({
-      part: 'snippet,replies', videoId, maxResults: 30, order: 'relevance', textFormat: 'plainText'
+    const response = await youtube.commentThreads.list({      part: 'snippet,replies', videoId, maxResults: 30, order: 'relevance', textFormat: 'plainText'
     });
     res.json({ items: (response.data.items || []).map(item => {      const top = item.snippet?.topLevelComment?.snippet || {};
       return { author: top.authorDisplayName || 'YouTube user', text: top.textDisplay || '', likeCount: top.likeCount || 0, publishedAt: top.publishedAt || '' };
@@ -997,8 +1053,7 @@ app.post('/api/friends/requests/:id/:action', requireSession, async (req, res) =
     }
     await client.query('COMMIT');
     res.json({ ok: true, status });
-  } catch (error) { await client.query('ROLLBACK'); console.error('Friend request decision failed:', error.message); res.status(500).json({ error: 'friend_request_update_failed' }); }
-  finally { client.release(); }});
+  } catch (error) { await client.query('ROLLBACK'); console.error('Friend request decision failed:', error.message); res.status(500).json({ error: 'friend_request_update_failed' }); }  finally { client.release(); }});
 
 app.delete('/api/friends/:username', requireSession, async (req, res) => {
   try {    const target = await pool.query('SELECT google_id FROM user_profiles WHERE username=$1', [String(req.params.username).toLowerCase()]);
