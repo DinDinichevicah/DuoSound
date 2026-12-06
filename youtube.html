@@ -180,6 +180,7 @@
     let pendingYoutubeAction = null;
     let youtubeSession = null;
     let youtubeTimer = null;
+    let youtubeApiTimeout = null;
     function submitYoutubeSession(session, finished = false) {
       if (!session || session.reported || session.reporting) return;
       if (session.seconds < 30 && !finished) return;
@@ -256,16 +257,57 @@
         window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
       }
     }
+    function onYoutubeError(event) {
+      const messages = {
+        2: 'YouTube отклонил некорректный ID видео.',
+        5: 'Видео не удалось декодировать во встроенном плеере.',
+        100: 'Видео удалено, скрыто или недоступно.',
+        101: 'Автор запретил воспроизведение этого видео на сторонних сайтах.',
+        150: 'Автор запретил воспроизведение этого видео на сторонних сайтах.',
+        153: 'YouTube не получил данные об источнике страницы. Обнови страницу и попробуй снова.'
+      };
+      status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Можно открыть ролик напрямую на YouTube.');
+    }
     window.onYouTubeIframeAPIReady = function () {
       ytApiReady = true;
+      if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
       ytPlayer = new YT.Player('youtubeFrame', {
-        events: { onReady: () => { ytPlayerReady = true; if (pendingYoutubeAction) { const action = pendingYoutubeAction; pendingYoutubeAction = null; action(); } }, onStateChange: onYoutubeStateChange }
+        playerVars: {
+          enablejsapi: 1,
+          origin: location.origin,
+          playsinline: 1,
+          controls: 1,
+          rel: 0
+        },
+        events: {
+          onReady: () => {
+            ytPlayerReady = true;
+            if (pendingYoutubeAction) {
+              const action = pendingYoutubeAction;
+              pendingYoutubeAction = null;
+              try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
+            }
+          },
+          onStateChange: onYoutubeStateChange,
+          onError: onYoutubeError,
+          onAutoplayBlocked: () => status('Браузер заблокировал автозапуск. Нажми ▶ внутри окна YouTube.')
+        }
       });
     };
     function runYoutubeAction(action) {
-      if (!ytApiReady || !ytPlayerReady || !ytPlayer) { pendingYoutubeAction = action; return; }
+      if (!ytApiReady || !ytPlayerReady || !ytPlayer) {
+        pendingYoutubeAction = action;
+        status('Подключаем YouTube-плеер…');
+        if (!youtubeApiTimeout) {
+          youtubeApiTimeout = setTimeout(() => {
+            youtubeApiTimeout = null;
+            if (!ytApiReady) status('YouTube-плеер не загрузился. Проверь блокировщик рекламы/сети и обнови страницу.');
+          }, 12000);
+        }
+        return;
+      }
       pendingYoutubeAction = null;
-      action();
+      try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
     }
     function playVideo(id, title = 'YouTube video', channel = '') {
       if (!id) return;
@@ -383,13 +425,20 @@
             if (ids.has(channel.id)) ids.delete(channel.id); else ids.add(channel.id);
             const next = { ...preferences, musicChannels: Array.from(ids) };
             const button = item.querySelector('.toggle-channel');
-            button.disabled = true;
+            const toggleButtons = Array.from($('subscriptionsGrid').querySelectorAll('.toggle-channel'));
+            toggleButtons.forEach(control => { control.disabled = true; });
             button.textContent = 'Сохраняю…';
             const saved = await savePreferences(next);
-            button.disabled = false;
+            toggleButtons.forEach(control => { control.disabled = false; });
             button.textContent = (preferences.musicChannels || []).includes(channel.id) ? '✓ Выбран' : '+ В музыку';
             if (!saved) return;
             renderMusicChannels();
+            // Keep every visible toggle in sync with the server-confirmed list.
+            $('subscriptionsGrid').querySelectorAll('.channel').forEach((row, index) => {
+              const id = (window.__duoSubscriptions || [])[index]?.id;
+              const control = row.querySelector('.toggle-channel');
+              if (control && id) control.textContent = (preferences.musicChannels || []).includes(id) ? '✓ Выбран' : '+ В музыку';
+            });
           });
           $('subscriptionsGrid').appendChild(item);
         });
