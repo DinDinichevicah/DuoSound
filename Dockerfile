@@ -6,7 +6,7 @@ RUN npm install --omit=dev
 
 COPY stats-server/ ./
 RUN mkdir -p public
-COPY index.html youtube.html forest3d.html ./public/
+COPY index.html youtube.html forest3d.html app.html music-core.js ./public/
 
 ENV NODE_ENV=production
 EXPOSE 10000

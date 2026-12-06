@@ -104,7 +104,8 @@
     }
     function playVideo(id, title = 'YouTube video', channel = '') {
       if (!id) return;
-      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?autoplay=1&rel=0';
+      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?autoplay=1&rel=0&enablejsapi=1&origin=' + encodeURIComponent(location.origin);
+      window.__duoYTPlaying = true; window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title, artist: channel || 'YouTube', state: 'playing' }, location.origin);
       $('nowTitle').textContent = title;
       $('nowChannel').textContent = channel;
       $('playerUrl').value = 'https://www.youtube.com/watch?v=' + id;
@@ -133,7 +134,8 @@
     }
     function playPlaylist(playlistId) {
       if (!playlistId) return;
-      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + encodeURIComponent(playlistId) + '&autoplay=1';
+      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + encodeURIComponent(playlistId) + '&autoplay=1&enablejsapi=1&origin=' + encodeURIComponent(location.origin);
+      window.__duoYTPlaying = true; window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id: 'playlist:' + playlistId, title: 'Плейлист YouTube', artist: 'YouTube', state: 'playing' }, location.origin);
       $('nowTitle').textContent = 'Плейлист YouTube';
       $('nowChannel').textContent = 'Воспроизведение плейлиста';
       $('playerUrl').value = 'https://www.youtube.com/playlist?list=' + playlistId;
@@ -224,6 +226,22 @@
       });
     });
     $('backPlaylists').addEventListener('click', () => showPage('playlists'));
+    window.addEventListener('message', (event) => {
+      if (event.origin !== location.origin || !event.data) return;
+      if (event.data.type === 'duosound:command') {
+        const frame = $('youtubeFrame');
+        const funcs = {toggle: 'pauseVideo', pause: 'pauseVideo', play: 'playVideo', next: 'nextVideo', previous: 'previousVideo'};
+        if (frame.contentWindow && funcs[event.data.action]) {
+          const func = event.data.action === 'toggle' && window.__duoYTPlaying ? 'pauseVideo' : event.data.action === 'toggle' ? 'playVideo' : funcs[event.data.action];
+          frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+          if (event.data.action === 'toggle') window.__duoYTPlaying = !window.__duoYTPlaying;
+        }
+      }
+      if (event.data.type === 'duosound:pause' && event.data.source !== 'youtube') {
+        const frame = $('youtubeFrame');
+        if (frame.contentWindow) frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), '*');
+      }
+    });
     const params = new URLSearchParams(location.search);
     if (params.has('auth')) {
       status(params.get('auth') === 'success' ? 'Google-аккаунт подключён.' : 'Не удалось подключить Google-аккаунт. Проверь настройки OAuth и попробуй снова.');

@@ -9,6 +9,7 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 
 // Serve the complete DuoSound website and API from the same origin.
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'app.html')));
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
 
 const allowedOrigins = [...new Set([
