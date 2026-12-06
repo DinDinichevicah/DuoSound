@@ -1026,7 +1026,7 @@ addEventListener('pointerup', () => {
   if (!hold) return;
   clearInterval(hold.timer);
   const h = hold; hold = null; controls.enabled = true;
-  if (h.remote) { controls.enabled = true; return; }
+  if (h.remote) { controls.enabled = true; window.parent.postMessage({ type: 'duosound:tree-select', name: h.name, plays: h.startPlays, remote: true }, location.origin); return; }
   if (h.plays === h.startPlays && performance.now() - h.start < 300) {
     window.parent.postMessage({ type: 'duosound:tree-select', name: h.name, plays: h.startPlays, remote: remoteForestMode }, location.origin);
   } else {
