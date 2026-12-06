@@ -733,6 +733,10 @@
         if (cached) {
           playlistCache = cached;
           renderPlaylistCards();
+          if (selectedPlaylistId && currentPage === 'playlist') {
+            const saved = playlistCache.find(p => p.id === selectedPlaylistId);
+            if (saved) loadPlaylist(saved);
+          }
           return;
         }
       }
