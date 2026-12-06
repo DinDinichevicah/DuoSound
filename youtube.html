@@ -35,14 +35,18 @@
     </nav></aside>
     <main>
       <section id="homePage">
-        <div class="hero"><div><h1>Слушай и смотри в DuoSound</h1><div class="muted">Твой YouTube — в одном музыкальном интерфейсе.</div></div><span class="muted" id="homeLabel">Популярное в Финляндии</span></div>
+        <div class="hero"><div><h1>Слушай и смотри в DuoSound</h1><div class="muted">Твой YouTube — в одном музыкальном интерфейсе.</div></div><label class="muted" for="regionSelect">Страна рекомендаций
+            <select id="regionSelect" style="margin-left:8px;background:#202027;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px">
+              <option value="FI">Финляндия</option><option value="RU">Россия</option><option value="US">США</option><option value="GB">Великобритания</option><option value="DE">Германия</option><option value="FR">Франция</option><option value="SE">Швеция</option><option value="PL">Польша</option><option value="JP">Япония</option><option value="KR">Южная Корея</option><option value="BR">Бразилия</option><option value="CA">Канада</option><option value="AU">Австралия</option><option value="ES">Испания</option><option value="IT">Италия</option><option value="NL">Нидерланды</option><option value="TR">Турция</option><option value="IN">Индия</option>
+            </select>
+          </label></div>
         <div class="urlbar"><input id="videoUrl" placeholder="Вставь ссылку на YouTube-видео или плейлист"><button class="primary" id="openUrlBtn">Открыть</button></div>
         <h2 class="section-title">Сейчас популярно</h2><div class="grid" id="homeGrid"></div>
       </section>
       <section id="searchPage" class="hidden"><h1>Результаты поиска</h1><p class="muted" id="searchLabel"></p><div class="grid" id="searchGrid"></div></section>
       <section id="playlistsPage" class="hidden"><div class="hero"><div><h1>Мои плейлисты</h1><p class="muted">Плейлисты твоего YouTube-аккаунта.</p></div><button class="ghost" id="refreshPlaylists">Обновить</button></div><div class="playlist-grid" id="playlistsGrid"></div></section>
       <section id="playlistPage" class="hidden"><button class="ghost" id="backPlaylists">← Все плейлисты</button><h1 id="playlistTitle" style="margin-top:18px"></h1><div class="grid" id="playlistVideos"></div></section>
-      <section id="subscriptionsPage" class="hidden"><h1>Мои подписки</h1><p class="muted">Каналы, на которые ты подписан.</p><div class="sublist" id="subscriptionsGrid"></div></section>
+      <section id="subscriptionsPage" class="hidden"><h1>Мои подписки</h1><p class="muted">Каналы, на которые ты подписан.</p><div class="sublist" id="subscriptionsGrid"></div><h2 class="section-title">Мои музыкальные каналы</h2><p class="muted">Отмечай каналы из подписок — они сохранятся в твоём профиле.</p><div class="sublist" id="musicChannelsGrid"></div></section>
       <section id="playerPage" class="hidden"><h1>Видеоплеер</h1><div class="urlbar"><input id="playerUrl" placeholder="Ссылка или ID видео YouTube"><button class="primary" id="playUrlBtn">Воспроизвести</button></div><div class="player-wrap"><div><iframe class="video" id="youtubeFrame" title="YouTube player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div></div><div><h2 class="section-title" style="margin-top:0">Как это работает</h2><p class="muted">DuoSound использует официальный встроенный YouTube-плеер. Вход в Google нужен для доступа к твоим плейлистам и подпискам.</p><p class="muted">Некоторые видео могут запрещать воспроизведение на сторонних сайтах — тогда открой их на YouTube.</p></div></div></section>
       <section id="localPage" class="hidden"><h1>Локальные аудиофайлы</h1><input type="file" id="picker" accept="audio/*,.flac" multiple><ul id="localList"></ul><audio id="localPlayer" controls style="width:100%"></audio></section>
       <div class="status" id="status"></div>
@@ -55,6 +59,53 @@
     const statusBox = $('status');
     let currentPage = 'home';
     let playlistCache = [];
+    let preferences = { region: 'FI', musicChannels: [] };
+    const regionNames = { FI:'Финляндии', RU:'России', US:'США', GB:'Великобритании', DE:'Германии', FR:'Франции', SE:'Швеции', PL:'Польше', JP:'Японии', KR:'Южной Корее', BR:'Бразилии', CA:'Канаде', AU:'Австралии', ES:'Испании', IT:'Италии', NL:'Нидерландах', TR:'Турции', IN:'Индии' };
+    async function loadPreferences() {
+      try {
+        preferences = await api('/api/preferences');
+        $('regionSelect').value = preferences.region || 'FI';
+        renderMusicChannels();
+      } catch (_) { /* настройки доступны после входа */ }
+    }
+    async function savePreferences() {
+      try {
+        preferences = await api('/api/preferences', { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(preferences) });
+        renderMusicChannels();
+        status('Настройки сохранены в твоём профиле DuoSound.');
+      } catch (error) { status('Не удалось сохранить настройки: ' + error.message); }
+    }
+    $('regionSelect').addEventListener('change', async () => {
+      preferences.region = $('regionSelect').value;
+      $('homeLabel')?.replaceChildren(document.createTextNode('Популярное в ' + (regionNames[preferences.region] || preferences.region)));
+      await savePreferences();
+      loadHome();
+    });
+    function renderMusicChannels() {
+      const host = $('musicChannelsGrid');
+      if (!host) return;
+      host.innerHTML = '';
+      const selected = preferences.musicChannels || [];
+      const channels = window.__duoSubscriptions || [];
+      selected.forEach(id => {
+        const channel = channels.find(item => item.id === id);
+        if (!channel) return;
+        const item = document.createElement('div'); item.className='channel';
+        item.innerHTML = '<img src="' + escapeAttr(channel.thumbnail) + '" alt=""><strong>' + escapeHtml(channel.title) + '</strong>';
+        item.addEventListener('click', () => loadChannelVideos(channel));
+        host.appendChild(item);
+      });
+      if (!selected.length) host.innerHTML = '<div class="empty">Пока не выбрано ни одного канала.</div>';
+    }
+    async function loadChannelVideos(channel) {
+      showPage('search');
+      $('searchLabel').textContent = 'Новые видео: ' + channel.title;
+      $('searchGrid').innerHTML = '<div class="empty">Загрузка видео канала...</div>';
+      try {
+        const result = await api('/api/channels/' + encodeURIComponent(channel.id) + '/videos');
+        renderVideos($('searchGrid'), result.items || []);
+      } catch (error) { $('searchGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>'; }
+    }
     function status(message) { statusBox.textContent = message || ''; }
     async function api(path, options = {}) {
       const response = await fetch(API + path, { credentials: 'include', ...options });
@@ -168,7 +219,8 @@
     async function loadHome() {
       $('homeGrid').innerHTML = '<div class="empty">Загружаем популярные видео...</div>';
       try {
-        const result = await api('/api/home?region=FI');
+        const region = $('regionSelect')?.value || preferences.region || 'FI';
+        const result = await api('/api/home?region=' + encodeURIComponent(region));
         renderVideos($('homeGrid'), result.items || []);
       } catch (error) { $('homeGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Добавь YOUTUBE_API_KEY в переменные окружения сервера.</div>'; }
     }
@@ -204,12 +256,23 @@
       try {
         const result = await api('/api/subscriptions');
         $('subscriptionsGrid').innerHTML = '';
+        window.__duoSubscriptions = result.items || [];
         (result.items || []).forEach((channel) => {
           const item = document.createElement('div');
           item.className = 'channel';
-          item.innerHTML = '<img loading="lazy" src="' + escapeAttr(channel.thumbnail) + '" alt=""><strong>' + escapeHtml(channel.title) + '</strong>';
+          const selected = (preferences.musicChannels || []).includes(channel.id);
+          item.innerHTML = '<img loading="lazy" src="' + escapeAttr(channel.thumbnail) + '" alt=""><div style="min-width:0;flex:1"><strong>' + escapeHtml(channel.title) + '</strong><div style="display:flex;gap:6px;margin-top:6px"><button class="ghost open-channel" type="button">Видео</button><button class="ghost toggle-channel" type="button">' + (selected ? '✓ Выбран' : '+ В музыку') + '</button></div></div>';
+          item.querySelector('.open-channel').addEventListener('click', () => loadChannelVideos(channel));
+          item.querySelector('.toggle-channel').addEventListener('click', async () => {
+            const ids = new Set(preferences.musicChannels || []);
+            if (ids.has(channel.id)) ids.delete(channel.id); else ids.add(channel.id);
+            preferences.musicChannels = Array.from(ids);
+            await savePreferences();
+            item.querySelector('.toggle-channel').textContent = ids.has(channel.id) ? '✓ Выбран' : '+ В музыку';
+          });
           $('subscriptionsGrid').appendChild(item);
         });
+        renderMusicChannels();
         if (!result.items?.length) $('subscriptionsGrid').innerHTML = '<div class="empty">Подписок не найдено.</div>';
       } catch (error) { $('subscriptionsGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Сначала войди через Google.</div>'; }
     }
@@ -248,7 +311,8 @@
       history.replaceState({}, '', location.pathname);
     }
     loadAccount();
-    loadHome();
+    loadPreferences().then(loadHome);
+    $('homeLabel').textContent = 'Популярное в ' + (regionNames[preferences.region] || 'Финляндии');
   </script>
 </body>
 </html>
