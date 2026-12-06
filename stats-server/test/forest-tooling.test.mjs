@@ -42,6 +42,7 @@ test('forest preserves the core growth contract and uses local Three.js', () => 
     "d.type === 'upsert'",
     "d.type === 'now-playing'"
   ]) assert.ok(source.includes(marker), `Missing contract marker: ${marker}`);
+  assert.ok(source.includes('body.embed #ui, body.embed #bar, body.embed #help'));
   assert.ok(source.includes('/vendor/three/build/three.module.js'));
   assert.ok(source.includes('/vendor/three/examples/jsm/'));
   assert.ok(!source.includes('cdn.jsdelivr.net/npm/three@'));
@@ -54,7 +55,8 @@ test('YouTube playback creates and highlights the matching forest tree', () => {
   assert.ok(indexPage.includes("type: 'now-playing'"));
   assert.ok(source.includes("d.type === 'now-playing'"));
   assert.ok(server.includes("SELECT track FROM tracks UNION SELECT track FROM plays"));
-  assert.ok(server.includes("WHERE seconds_played >= 30 OR finished"));
+  assert.ok(server.includes("WHERE seconds_played >= 30"));
+  assert.ok(!server.includes("seconds_played >= 30 OR finished"));
 });
 
 
