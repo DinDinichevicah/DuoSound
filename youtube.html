@@ -23,7 +23,7 @@
     :root{--bg:#0b0a12;--panel:#171421;--panel2:#211b30;--line:#342842;--pink:#c879ff;--pink2:#e1b4ff}
     body{background:radial-gradient(ellipse at 75% -10%,#49265c 0,transparent 38%),radial-gradient(ellipse at 0% 40%,#211b3c 0,transparent 42%),#0b0a12}
     .top{background:#100d18ef;border-color:#392849}.brand span,.nav .ico{color:#d58cff}
-    .search{display:none!important}.layout{grid-template-columns:190px minmax(0,1fr);max-width:1800px;margin:auto}
+    .search{display:none!important}#homePage,#searchPage,#localPage{display:none!important}.layout{grid-template-columns:190px minmax(0,1fr);max-width:1800px;margin:auto}
     aside{border-color:#342842;padding:24px 12px}.nav button{border-radius:13px;padding:13px 14px}.nav button.active{background:linear-gradient(110deg,#3b2451,#21192e);box-shadow:inset 2px 0 #d58cff;color:#fff}
     main{padding:clamp(20px,3vw,42px)}h1{letter-spacing:-1px}.section-title{font-size:17px;font-weight:750}
     .urlbar{max-width:920px;margin:12px 0 24px}.urlbar input{background:#171321;border-color:#49365c;border-radius:14px;padding:14px 17px}
@@ -47,7 +47,7 @@
     /* Embedded player belongs to the unified app shell. */
     body.embed{background:radial-gradient(ellipse at 68% 0%,#34233f 0,transparent 42%),#111114}
     body.embed>.top,body.embed>.layout>aside{display:flex!important}
-    body.embed .layout{display:block;min-height:100vh}
+    body.embed .layout{display:grid;grid-template-columns:170px minmax(0,1fr);min-height:calc(100vh - 60px)}
     body.embed main{max-width:none;padding:clamp(16px,2.4vw,36px)}
     body.embed #homePage,body.embed #searchPage,body.embed #localPage{display:none!important}
     body.embed #playerPage,body.embed #playlistsPage,body.embed #playlistPage,body.embed #subscriptionsPage{display:block!important}
@@ -477,7 +477,7 @@
     }
     function publishQueue(){window.parent.postMessage({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId},location.origin);renderQueue();}
     function renderQueue(){const node=$('youtubeQueue');if(!node)return;node.innerHTML=youtubeQueue.length?youtubeQueue.map((v,i)=>'<button type="button" class="queue-row" data-queue-index="'+i+'"><img src="'+escapeAttr(v.thumbnail||'')+'" alt=""><span><b>'+escapeHtml(v.title)+'</b><br><small>'+escapeHtml(v.channel||'')+'</small></span></button>').join(''):'Очередь появится после выбора плейлиста.';}
-    $('youtubeQueue').addEventListener('click',event=>{const row=event.target.closest('[data-queue-index]');if(!row)return;const item=youtubeQueue[Number(row.dataset.queueIndex)];if(item)playVideo(item.id,item.title,item.channel);});
+    $('youtubeQueue').addEventListener('click',event=>{const row=event.target.closest('[data-queue-index]');if(!row)return;const index=Number(row.dataset.queueIndex);const item=youtubeQueue[index];if(!item)return;currentVideoId=item.id;$('nowTitle').textContent=item.title||'YouTube';$('nowChannel').textContent=item.channel||'';showPage('player');const ids=youtubeQueue.map(v=>v.id).filter(Boolean);runYoutubeAction(()=>ytPlayer.loadPlaylist({playlist:ids,index:index}));});
     function setPlayerTab(tab){
       activePlayerTab=tab;try{sessionStorage.setItem(PLAYER_TAB_KEY,tab);}catch(_){}document.querySelectorAll('[data-player-tab]').forEach(b=>b.classList.toggle('active',b.dataset.playerTab===tab));['video','comments','related','queue'].forEach(k=>$(k+'Panel')?.classList.toggle('hidden',k!==tab));if(tab==='comments')loadComments();if(tab==='related')loadRelated();}
     document.querySelectorAll('[data-player-tab]').forEach(b=>b.addEventListener('click',()=>setPlayerTab(b.dataset.playerTab)));
