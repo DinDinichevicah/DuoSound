@@ -79,7 +79,20 @@
     const forestFrame = document.getElementById('forest3d');
     const moods = JSON.parse(localStorage.getItem('duoMoods') || '{}');
     let forestReady = false;
+    let externalForestTrack = null;
     function sendForest(msg) { if (forestReady) forestFrame.contentWindow.postMessage(msg, '*'); }
+    window.addEventListener('message', (event) => {
+      if (event.source !== window.parent || event.origin !== location.origin || !event.data || event.data.type !== 'duosound:external-track') return;
+      const name = String(event.data.title || 'YouTube').trim().slice(0, 180);
+      if (!name) return;
+      if (externalForestTrack) {
+        const elapsed = Math.max(0, (Date.now() - externalForestTrack.startedAt.getTime()) / 1000);
+        report(externalForestTrack.name, externalForestTrack.startedAt, elapsed, false);
+      }
+      externalForestTrack = { name, startedAt: new Date(), id: String(event.data.id || '') };
+      updateTree(name);
+      info.textContent = name + ' · YouTube — дерево обновляется по прослушиваниям';
+    });
     function sendAll() {
       sendForest({ type: 'bulk', items: Object.keys(counts).map(n => ({ name: n, plays: counts[n] || 0, mood: moods[n] || 'energetic' })) });
     }
