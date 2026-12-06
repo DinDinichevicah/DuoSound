@@ -323,23 +323,42 @@
       if (button.dataset.page === 'player') $('playerUrl').focus();
     }));
     $('loginBtn').addEventListener('click', () => { window.top.location.href = API + '/auth/google'; });
+    let jamRequestId = 0;
     async function loadJam(refresh = false) {
       const grid = $('jamGrid'), hint = $('jamHint'), seed = $('jamSeed');
       if (!grid) return;
+      const requestId = ++jamRequestId;
+      const controller = new AbortController();
+      let timeoutId = null;
       grid.innerHTML = '<div class="empty">Собираем персональный Jam…</div>';
       hint.textContent = '';
+      seed.textContent = '';
       try {
-        const data = await api('/api/jam' + (refresh ? '?refresh=1' : ''));
-        const items = Array.isArray(data.items) ? data.items : [];
-        seed.textContent = data.seed ? 'Основа подборки: ' + data.seed.track + (data.seed.artist ? ' · ' + data.seed.artist : '') : '';
+        // Never leave the Jam page in a permanent loading state if YouTube/API stalls.
+        timeoutId = setTimeout(() => controller.abort(), 45000);
+        const data = await api('/api/jam' + (refresh ? '?refresh=1' : ''), { signal: controller.signal });
+        if (requestId !== jamRequestId) return;
+        const blockedContent = /\\b(?:gta|grand theft auto|trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i;
+        const items = (Array.isArray(data.items) ? data.items : [])
+          .filter(item => !blockedContent.test(String(item.title || '')));
+        const seedText = [data.seed?.track, data.seed?.artist].filter(Boolean).join(' ');
+        seed.textContent = data.seed && !blockedContent.test(seedText)
+          ? 'Основа подборки: ' + data.seed.track + (data.seed.artist ? ' · ' + data.seed.artist : '')
+          : '';
         if (!items.length) {
-          grid.innerHTML = '<div class="empty">' + escapeHtml(data.message || 'Пока нет рекомендаций.') + '</div>';
+          grid.innerHTML = '<div class="empty">' + escapeHtml(data.message || 'Подходящих музыкальных видео пока нет. Добавь музыкальные каналы в подписки или послушай ещё несколько треков.') + '</div>';
           return;
         }
         renderVideos(grid, items);
-        hint.textContent = 'Подборка сформирована по твоей истории DuoSound. Уже прослушанные видео исключены.';
+        hint.textContent = 'Подборка сформирована по твоей истории DuoSound.';
       } catch (error) {
-        grid.innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>';
+        if (requestId !== jamRequestId) return;
+        const message = error.name === 'AbortError'
+          ? 'Jam не ответил за 45 секунд. Проверь соединение и попробуй обновить подборку.'
+          : error.message;
+        grid.innerHTML = '<div class="empty">' + escapeHtml(message) + '</div>';
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
     $('refreshJam')?.addEventListener('click', () => loadJam(true));
