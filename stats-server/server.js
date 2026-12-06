@@ -217,8 +217,7 @@ async function requireSession(req, res, next) {
 function authenticatedYoutube(session) {
   const auth = oauthClient();
   const currentTokens = decryptTokens(session.tokens);
-  auth.setCredentials(currentTokens);  auth.on('tokens', async (tokens) => {
-    try {
+  auth.setCredentials(currentTokens);  auth.on('tokens', async (tokens) => {    try {
       const updated = { ...currentTokens, ...tokens };
       await pool.query('UPDATE user_sessions SET tokens = $1 WHERE session_id = $2', [encryptTokens(updated), session.session_id]);
     } catch (error) {
@@ -437,8 +436,7 @@ app.put('/api/preferences', requireSession, async (req, res) => {
        RETURNING region, music_channels`,
       [req.duoSession.google_id, region, JSON.stringify(musicChannels)]
     );    res.json({ region: result.rows[0].region, musicChannels: result.rows[0].music_channels });
-  } catch (error) {
-    console.error('Preferences write failed:', error.message);
+  } catch (error) {    console.error('Preferences write failed:', error.message);
     res.status(500).json({ error: 'preferences_write_failed' });
   }
 });
@@ -489,7 +487,10 @@ app.get('/api/jam', requireSession, async (req, res) => {
       return title && !/\b(trailer|gameplay|walkthrough|reaction|review|meme|shorts?)\b|трейлер|прохождение|геймплей|реакци|обзор|мем/i.test(title);
     });
     const profileSeeds = musicSeeds.length ? musicSeeds : seeds;
-    const seed = profileSeeds[0];
+    // Pick the displayed Jam foundation randomly from the listener's top 10
+    // eligible tracks, rather than always anchoring the mix to the #1 scrobble.
+    const topSeeds = profileSeeds.slice(0, 10);
+    const seed = topSeeds[Math.floor(Math.random() * topSeeds.length)];
     const artist = String(seed.artist || '').trim();
     const title = songTitle(seed.track);
     // DuoSound recommendation model: use listening history to rank candidates.
@@ -657,8 +658,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const channelKey = item.channel || item.id;
       if ((channelCounts.get(channelKey) || 0) >= 2) continue;
       selected.push(item);
-      channelCounts.set(channelKey, (channelCounts.get(channelKey) || 0) + 1);
-      if (selected.length >= 18) break;
+      channelCounts.set(channelKey, (channelCounts.get(channelKey) || 0) + 1);      if (selected.length >= 18) break;
     }
     const items = selected.map(({ score, source, publishedAt, ...item }) => item);
     const data = {
@@ -877,8 +877,7 @@ app.get('/api/search', async (req, res) => {
       items: (response.data.items || []).map((item) => ({
         id: item.id?.videoId,
         title: item.snippet?.title || '',
-        channel: item.snippet?.channelTitle || '',
-        thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || '',
+        channel: item.snippet?.channelTitle || '',        thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || '',
       })).filter((item) => item.id),
     });
   } catch (error) {
@@ -1097,8 +1096,7 @@ app.get('/api/friends/:username/forest', requireSession, async (req, res) => {
               COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
        FROM plays WHERE google_id=$1 GROUP BY track,artist ORDER BY plays DESC,track ASC`,
       [friendId]
-    );
-    res.json({ profile: { username: target.rows[0].username, display_name: target.rows[0].display_name }, tracks: tracks.rows });
+    );    res.json({ profile: { username: target.rows[0].username, display_name: target.rows[0].display_name }, tracks: tracks.rows });
   } catch (error) { console.error('Friend forest read failed:', error.message); res.status(500).json({ error: 'forest_failed' }); }
 });
 
