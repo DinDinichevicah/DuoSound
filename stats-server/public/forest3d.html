@@ -671,7 +671,10 @@ function placeNature(mesh, index, x, y, z, sx, sy, sz, rotation, color) {
   if (color) mesh.setColorAt(index, new THREE.Color(color));
 }
 function rebuildFloorNature(radius) {
-  floorNature.clear();
+  for (const child of [...floorNature.children]) {
+    floorNature.remove(child);
+    if (child.isInstancedMesh) child.dispose();
+  }
   const rr = rng(0xD0050A);
   const moss = new THREE.InstancedMesh(natureMossGeo, natureMossMat, 150);
   const mushroomStems = new THREE.InstancedMesh(natureStemGeo, natureStemMat, 52);
