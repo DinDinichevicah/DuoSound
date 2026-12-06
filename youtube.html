@@ -156,6 +156,7 @@
     }
     let ytPlayer = null;
     let ytApiReady = false;
+    let ytPlayerReady = false;
     let pendingYoutubeAction = null;
     let youtubeSession = null;
     function finishYoutubeSession(finished = false) {
@@ -235,12 +236,11 @@
     window.onYouTubeIframeAPIReady = function () {
       ytApiReady = true;
       ytPlayer = new YT.Player('youtubeFrame', {
-        events: { onReady: () => { if (pendingYoutubeAction) pendingYoutubeAction(); }, onStateChange: onYoutubeStateChange }
+        events: { onReady: () => { ytPlayerReady = true; if (pendingYoutubeAction) { const action = pendingYoutubeAction; pendingYoutubeAction = null; action(); } }, onStateChange: onYoutubeStateChange }
       });
-      if (pendingYoutubeAction) pendingYoutubeAction();
     };
     function runYoutubeAction(action) {
-      if (!ytApiReady || !ytPlayer) { pendingYoutubeAction = action; return; }
+      if (!ytApiReady || !ytPlayerReady || !ytPlayer) { pendingYoutubeAction = action; return; }
       pendingYoutubeAction = null;
       action();
     }
