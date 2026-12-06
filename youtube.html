@@ -534,8 +534,8 @@
         153: 'YouTube не получил данные об источнике страницы. Обнови страницу и попробуй снова.'
       };
       diag('YOUTUBE_ERROR_DETAIL', {code:event.data, message:messages[event.data] || 'unknown', videoId:currentVideoId, queueIndex:currentQueueIndex});
-      // 101/150 may be intermittent: retry the same item once. Never
-      // advance the playlist automatically because of a playback error.
+      // 101/150 may be intermittent: retry the same item once, then skip
+      // it so playback can continue when VPN/region restrictions block it.
       if ([101, 150].includes(event.data) && youtubeEmbedRetryId !== currentVideoId) {
         youtubeEmbedRetryId = currentVideoId;
         youtubeEmbedRetryCount = 0;
@@ -545,7 +545,7 @@
         const retryId = currentVideoId;
         const retryIndex = currentQueueIndex;
         diag('YOUTUBE_EMBED_RETRY', {id:retryId, code:event.data, attempt:youtubeEmbedRetryCount, queueIndex:retryIndex});
-        status('YouTube не запустил трек. Пробую ещё раз — очередь останется на этом треке.');
+        status('YouTube не запустил трек. Пробую ещё раз…');
         setTimeout(() => {
           if (currentVideoId !== retryId || currentQueueIndex !== retryIndex || !ytPlayer) return;
           try { ytPlayer.loadVideoById({videoId:retryId}); }
@@ -553,7 +553,17 @@
         }, 1400);
         return;
       }
-      status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Трек оставлен в очереди — можешь попробовать снова или переключить его вручную.');
+      const blocked = [100, 101, 150].includes(event.data);
+      if (blocked && youtubeQueue.length > 1) {
+        const failed = youtubeQueue[currentQueueIndex] || youtubeQueue.find(v => v.id === currentVideoId);
+        status('Не удалось запустить «' + (failed?.title || currentVideoId) + '» после повторной попытки. Перехожу к следующему треку…');
+        diag('QUEUE_SKIP_UNPLAYABLE', {id:currentVideoId, code:event.data, title:failed?.title || '', retries:youtubeEmbedRetryCount});
+        setTimeout(() => {
+          if (currentVideoId === failed?.id) playNextQueuedVideo();
+        }, 450);
+        return;
+      }
+      status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Можно открыть ролик напрямую на YouTube.');
     }
     function ensureYoutubePlayer() {
       if (!ytApiReady || ytPlayerReady || ytPlayerInitStarted || currentPage !== 'player') return;
