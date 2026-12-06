@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111114">
+  <title>DuoSound</title>
+  <style>
+    :root{color-scheme:dark;--bg:#111114;--panel:#1b1b20;--panel2:#24242b;--line:#303039;--text:#f4f3f7;--muted:#a3a1ad;--pink:#ff78b7;--pink2:#ffadd1}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+    button,input{font:inherit}button{cursor:pointer;border:0;border-radius:12px;padding:10px 14px;background:var(--panel2);color:var(--text)}button:hover{filter:brightness(1.15)}button.primary{background:var(--pink);color:#24121c;font-weight:700}button.ghost{background:transparent;border:1px solid var(--line)}
+    .top{height:68px;display:flex;align-items:center;gap:18px;padding:0 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#111114ed;backdrop-filter:blur(16px);z-index:5}
+    .brand{font-size:23px;font-weight:850;letter-spacing:-1px;white-space:nowrap}.brand span{color:var(--pink)}.search{display:flex;gap:8px;max-width:620px;width:100%;margin:auto}.search input,.urlbar input{background:#202027;border:1px solid var(--line);border-radius:24px;padding:11px 16px;color:var(--text);outline:none;min-width:0;width:100%}.search input:focus,.urlbar input:focus{border-color:var(--pink)}
+    .account{margin-left:auto;display:flex;align-items:center;gap:10px;white-space:nowrap}.avatar{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--panel2)}
+    .layout{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:calc(100vh - 68px)}aside{padding:18px 12px;border-right:1px solid var(--line)}.nav{display:grid;gap:6px}.nav button{text-align:left;background:transparent;color:var(--muted);padding:12px 14px}.nav button.active,.nav button:hover{background:var(--panel);color:var(--text)}.nav .ico{display:inline-block;width:25px;color:var(--pink)}
+    main{padding:24px;min-width:0;max-width:1600px;width:100%;margin:0 auto}.hero{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}.hero h1{font-size:27px;margin:0 0 4px;letter-spacing:-.7px}.muted{color:var(--muted)}.urlbar{display:flex;gap:9px;margin:16px 0 24px}.urlbar input{border-radius:12px}.section-title{font-size:19px;margin:24px 0 14px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:18px}.tile{min-width:0;cursor:pointer}.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;background:#27272e;border-radius:13px;display:block}.tile h3{font-size:14px;line-height:1.35;margin:9px 0 3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.tile p{font-size:12px;color:var(--muted);margin:0}.playlist{display:flex;align-items:center;gap:12px;padding:10px;border-radius:12px;background:var(--panel);cursor:pointer}.playlist:hover{background:var(--panel2)}.playlist img{width:112px;aspect-ratio:16/9;object-fit:cover;border-radius:8px}.playlist h3{font-size:14px;margin:0}.playlist p{font-size:12px;color:var(--muted);margin:3px 0 0}.playlist-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+    .player-wrap{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(250px,1fr);gap:20px}.video{width:100%;aspect-ratio:16/9;border:0;border-radius:14px;background:#000}.now h2{font-size:18px;margin:12px 0 4px}.empty{padding:42px 18px;text-align:center;border:1px dashed var(--line);border-radius:16px;color:var(--muted)}.status{font-size:12px;color:var(--muted);margin-top:10px;white-space:pre-wrap}.hidden{display:none!important}.sublist{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}.channel{display:flex;gap:10px;align-items:center;background:var(--panel);padding:12px;border-radius:12px}.channel img{width:42px;height:42px;border-radius:50%;object-fit:cover}.channel strong{font-size:13px}
+    @media(max-width:850px){.layout{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line);padding:8px 12px}.nav{display:flex;overflow:auto}.nav button{white-space:nowrap;padding:9px 12px}.nav .ico{width:auto;margin-right:6px}main{padding:18px}.player-wrap{grid-template-columns:1fr}.top{padding:0 14px;gap:10px}.brand{font-size:19px}.account span{display:none}}
+    @media(max-width:560px){.top{height:auto;min-height:62px;flex-wrap:wrap;padding:10px}.search{order:3;max-width:none;flex-basis:100%}.layout{min-height:calc(100vh - 110px)}.hero{align-items:flex-start;flex-direction:column}.urlbar{flex-direction:column}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.grid .tile h3{font-size:12px}}
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Duo<span>Sound</span></div>
+    <form class="search" id="searchForm"><input id="searchInput" placeholder="Поиск видео на YouTube..." autocomplete="off"><button class="primary" type="submit">Найти</button></form>
+    <div class="account" id="accountArea"><button class="primary" id="loginBtn">Войти через Google</button></div>
+  </header>
+  <div class="layout">
+    <aside><nav class="nav">
+      <button class="active" data-page="home"><span class="ico">⌂</span>Главная</button>
+      <button data-page="playlists"><span class="ico">▤</span>Мои плейлисты</button>
+      <button data-page="subscriptions"><span class="ico">◉</span>Подписки</button>
+      <button data-page="player"><span class="ico">▶</span>Плеер</button>
+      <button data-page="local"><span class="ico">♫</span>Файлы</button>
+    </nav></aside>
+    <main>
+      <section id="homePage">
+        <div class="hero"><div><h1>Слушай и смотри в DuoSound</h1><div class="muted">Твой YouTube — в одном музыкальном интерфейсе.</div></div><span class="muted" id="homeLabel">Популярное в Финляндии</span></div>
+        <div class="urlbar"><input id="videoUrl" placeholder="Вставь ссылку на YouTube-видео или плейлист"><button class="primary" id="openUrlBtn">Открыть</button></div>
+        <h2 class="section-title">Сейчас популярно</h2><div class="grid" id="homeGrid"></div>
+      </section>
+      <section id="searchPage" class="hidden"><h1>Результаты поиска</h1><p class="muted" id="searchLabel"></p><div class="grid" id="searchGrid"></div></section>
+      <section id="playlistsPage" class="hidden"><div class="hero"><div><h1>Мои плейлисты</h1><p class="muted">Плейлисты твоего YouTube-аккаунта.</p></div><button class="ghost" id="refreshPlaylists">Обновить</button></div><div class="playlist-grid" id="playlistsGrid"></div></section>
+      <section id="playlistPage" class="hidden"><button class="ghost" id="backPlaylists">← Все плейлисты</button><h1 id="playlistTitle" style="margin-top:18px"></h1><div class="grid" id="playlistVideos"></div></section>
+      <section id="subscriptionsPage" class="hidden"><h1>Мои подписки</h1><p class="muted">Каналы, на которые ты подписан.</p><div class="sublist" id="subscriptionsGrid"></div></section>
+      <section id="playerPage" class="hidden"><h1>Видеоплеер</h1><div class="urlbar"><input id="playerUrl" placeholder="Ссылка или ID видео YouTube"><button class="primary" id="playUrlBtn">Воспроизвести</button></div><div class="player-wrap"><div><iframe class="video" id="youtubeFrame" title="YouTube player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div></div><div><h2 class="section-title" style="margin-top:0">Как это работает</h2><p class="muted">DuoSound использует официальный встроенный YouTube-плеер. Вход в Google нужен для доступа к твоим плейлистам и подпискам.</p><p class="muted">Некоторые видео могут запрещать воспроизведение на сторонних сайтах — тогда открой их на YouTube.</p></div></div></section>
+      <section id="localPage" class="hidden"><h1>Локальные аудиофайлы</h1><input type="file" id="picker" accept="audio/*,.flac" multiple><ul id="localList"></ul><audio id="localPlayer" controls style="width:100%"></audio></section>
+      <div class="status" id="status"></div>
+    </main>
+  </div>
+  <script>
+    // The API is kept separate so the static frontend can be hosted independently.
+    const API = window.DUOSOUND_API_URL || 'https://duosound.onrender.com';
+    const $ = (id) => document.getElementById(id);
+    const statusBox = $('status');
+    let currentPage = 'home';
+    let playlistCache = [];
+    function status(message) { statusBox.textContent = message || ''; }
+    async function api(path, options = {}) {
+      const response = await fetch(API + path, { credentials: 'include', ...options });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || data.error || ('HTTP ' + response.status));
+      return data;
+    }
+    function showPage(page) {
+      currentPage = page;
+      ['home','search','playlists','playlist','subscriptions','player','local'].forEach((name) => $(name + 'Page').classList.toggle('hidden', name !== page));
+      document.querySelectorAll('.nav button').forEach((button) => button.classList.toggle('active', button.dataset.page === page));
+      status('');
+    }
+    document.querySelectorAll('.nav button').forEach((button) => button.addEventListener('click', () => {
+      showPage(button.dataset.page);
+      if (button.dataset.page === 'playlists') loadPlaylists();
+      if (button.dataset.page === 'subscriptions') loadSubscriptions();
+      if (button.dataset.page === 'player') $('playerUrl').focus();
+    }));
+    $('loginBtn').addEventListener('click', () => { window.location.href = API + '/auth/google'; });
+    async function loadAccount() {
+      try {
+        const account = await api('/api/account');
+        $('accountArea').innerHTML = (account.picture ? '<img class="avatar" src="' + escapeAttr(account.picture) + '" alt="">' : '') +
+          '<span>' + escapeHtml(account.name || account.email || 'YouTube') + '</span><button class="ghost" id="logoutBtn">Выйти</button>';
+        $('logoutBtn').addEventListener('click', async () => {
+          try { await api('/auth/logout', { method: 'POST' }); } catch (_) {}
+          location.reload();
+        });
+      } catch (_) {
+        $('accountArea').innerHTML = '<button class="primary" id="loginBtn">Войти через Google</button>';
+        $('loginBtn').addEventListener('click', () => { window.location.href = API + '/auth/google'; });
+      }
+    }
+    function escapeHtml(value) { return String(value || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function escapeAttr(value) { return escapeHtml(value).replace(/"/g, '&quot;'); }
+    function renderVideos(container, items) {
+      container.innerHTML = '';
+      if (!items.length) { container.innerHTML = '<div class="empty">Ничего не найдено.</div>'; return; }
+      items.forEach((item) => {
+        const tile = document.createElement('article');
+        tile.className = 'tile';
+        tile.innerHTML = '<img class="thumb" loading="lazy" src="' + escapeAttr(item.thumbnail) + '" alt=""><h3>' + escapeHtml(item.title) + '</h3><p>' + escapeHtml(item.channel) + '</p>';
+        tile.addEventListener('click', () => playVideo(item.id, item.title, item.channel));
+        container.appendChild(tile);
+      });
+    }
+    function playVideo(id, title = 'YouTube video', channel = '') {
+      if (!id) return;
+      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?autoplay=1&rel=0';
+      $('nowTitle').textContent = title;
+      $('nowChannel').textContent = channel;
+      $('playerUrl').value = 'https://www.youtube.com/watch?v=' + id;
+      showPage('player');
+    }
+    function extractVideoId(value) {
+      const input = String(value || '').trim();
+      if (/^[a-zA-Z0-9_-]{11}$/.test(input)) return input;
+      try {
+        const url = new URL(input);
+        if (url.hostname.endsWith('youtu.be')) return url.pathname.split('/').filter(Boolean)[0] || null;
+        if (url.hostname.includes('youtube.com')) {
+          if (url.pathname === '/watch') return url.searchParams.get('v');
+          const parts = url.pathname.split('/').filter(Boolean);
+          if (['embed','shorts','live'].includes(parts[0])) return parts[1] || null;
+        }
+      } catch (_) {}
+      return null;
+    }
+    function extractPlaylistId(value) {
+      try {
+        const url = new URL(String(value || '').trim());
+        if (url.hostname.includes('youtube.com') || url.hostname.endsWith('youtu.be')) return url.searchParams.get('list');
+      } catch (_) {}
+      return null;
+    }
+    function playPlaylist(playlistId) {
+      if (!playlistId) return;
+      $('youtubeFrame').src = 'https://www.youtube-nocookie.com/embed/videoseries?list=' + encodeURIComponent(playlistId) + '&autoplay=1';
+      $('nowTitle').textContent = 'Плейлист YouTube';
+      $('nowChannel').textContent = 'Воспроизведение плейлиста';
+      $('playerUrl').value = 'https://www.youtube.com/playlist?list=' + playlistId;
+      showPage('player');
+    }
+    function openVideoUrl(value) {
+      const playlistId = extractPlaylistId(value);
+      if (playlistId) { playPlaylist(playlistId); return; }
+      const id = extractVideoId(value);
+      if (!id) { status('Не удалось распознать ссылку. Поддерживаются youtube.com/watch, youtu.be, Shorts, /live и ссылки на плейлисты.'); return; }
+      playVideo(id);
+    }
+    $('openUrlBtn').addEventListener('click', () => openVideoUrl($('videoUrl').value));
+    $('videoUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') openVideoUrl(event.target.value); });
+    $('playUrlBtn').addEventListener('click', () => openVideoUrl($('playerUrl').value));
+    $('playerUrl').addEventListener('keydown', (event) => { if (event.key === 'Enter') openVideoUrl(event.target.value); });
+    $('searchForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const query = $('searchInput').value.trim();
+      if (!query) return;
+      showPage('search');
+      $('searchLabel').textContent = 'Ищем: ' + query;
+      $('searchGrid').innerHTML = '<div class="empty">Загрузка...</div>';
+      try {
+        const result = await api('/api/search?q=' + encodeURIComponent(query));
+        renderVideos($('searchGrid'), result.items || []);
+        $('searchLabel').textContent = 'Результаты по запросу: ' + query;
+      } catch (error) { $('searchGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>'; }
+    });
+    async function loadHome() {
+      $('homeGrid').innerHTML = '<div class="empty">Загружаем популярные видео...</div>';
+      try {
+        const result = await api('/api/home?region=FI');
+        renderVideos($('homeGrid'), result.items || []);
+      } catch (error) { $('homeGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Добавь YOUTUBE_API_KEY в переменные окружения сервера.</div>'; }
+    }
+    async function loadPlaylists() {
+      $('playlistsGrid').innerHTML = '<div class="empty">Загрузка плейлистов...</div>';
+      try {
+        const result = await api('/api/playlists');
+        playlistCache = result.items || [];
+        $('playlistsGrid').innerHTML = '';
+        if (!playlistCache.length) { $('playlistsGrid').innerHTML = '<div class="empty">Плейлистов пока нет или YouTube не вернул их.</div>'; return; }
+        playlistCache.forEach((playlist) => {
+          const card = document.createElement('article');
+          card.className = 'playlist';
+          card.innerHTML = '<img loading="lazy" src="' + escapeAttr(playlist.thumbnail) + '" alt=""><div><h3>' + escapeHtml(playlist.title) + '</h3><p>' + playlist.count + ' видео · ' + escapeHtml(playlist.privacy) + '</p></div>';
+          card.addEventListener('click', () => loadPlaylist(playlist));
+          $('playlistsGrid').appendChild(card);
+        });
+      } catch (error) { $('playlistsGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Сначала войди через Google.</div>'; }
+    }
+    async function loadPlaylist(playlist) {
+      showPage('playlist');
+      $('playlistTitle').textContent = playlist.title;
+      $('playlistVideos').innerHTML = '<div class="empty">Загружаем видео...</div>';
+      try {
+        const result = await api('/api/playlists/' + encodeURIComponent(playlist.id) + '/videos');
+        renderVideos($('playlistVideos'), result.items || []);
+      } catch (error) { $('playlistVideos').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '</div>'; }
+    }
+    $('refreshPlaylists').addEventListener('click', loadPlaylists);
+    $('backPlaylists').addEventListener('click', () => { showPage('playlists'); loadPlaylists(); });
+    async function loadSubscriptions() {
+      $('subscriptionsGrid').innerHTML = '<div class="empty">Загрузка подписок...</div>';
+      try {
+        const result = await api('/api/subscriptions');
+        $('subscriptionsGrid').innerHTML = '';
+        (result.items || []).forEach((channel) => {
+          const item = document.createElement('div');
+          item.className = 'channel';
+          item.innerHTML = '<img loading="lazy" src="' + escapeAttr(channel.thumbnail) + '" alt=""><strong>' + escapeHtml(channel.title) + '</strong>';
+          $('subscriptionsGrid').appendChild(item);
+        });
+        if (!result.items?.length) $('subscriptionsGrid').innerHTML = '<div class="empty">Подписок не найдено.</div>';
+      } catch (error) { $('subscriptionsGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Сначала войди через Google.</div>'; }
+    }
+    $('picker').addEventListener('change', () => {
+      const files = Array.from($('picker').files);
+      $('localList').innerHTML = '';
+      files.forEach((file) => {
+        const item = document.createElement('li');
+        item.textContent = file.name;
+        item.style.padding = '10px';
+        item.style.cursor = 'pointer';
+        item.addEventListener('click', () => { $('localPlayer').src = URL.createObjectURL(file); $('localPlayer').play(); });
+        $('localList').appendChild(item);
+      });
+    });
+    $('backPlaylists').addEventListener('click', () => showPage('playlists'));
+    const params = new URLSearchParams(location.search);
+    if (params.has('auth')) {
+      status(params.get('auth') === 'success' ? 'Google-аккаунт подключён.' : 'Не удалось подключить Google-аккаунт. Проверь настройки OAuth и попробуй снова.');
+      history.replaceState({}, '', location.pathname);
+    }
+    loadAccount();
+    loadHome();
+  </script>
+</body>
+</html>
