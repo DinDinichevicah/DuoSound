@@ -300,7 +300,8 @@
       };
       youtubeSession.playingSince = Date.now();
       window.__duoYTPlaying = true;
-      diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});\n      window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' }, location.origin);
+      diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});\n      diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});
+      window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' }, location.origin);
     }
     function onYoutubeStateChange(event) {
       if (event.data === YT.PlayerState.PLAYING) {
@@ -341,6 +342,7 @@
       diag('YOUTUBE_ERROR_DETAIL', {code:event.data, message:messages[event.data] || 'unknown'});\n      status((messages[event.data] || ('Ошибка YouTube-плеера: ' + event.data)) + ' Можно открыть ролик напрямую на YouTube.');
     }
     window.onYouTubeIframeAPIReady = function () {
+      diag('YOUTUBE_IFRAME_API_READY');
       ytApiReady = true;
       if (youtubeApiTimeout) { clearTimeout(youtubeApiTimeout); youtubeApiTimeout = null; }
       diag('PLAYER_CONSTRUCTOR_START', {api:typeof YT, playerState:ytPlayerReady});\n      ytPlayer = new YT.Player('youtubeFrame', {
@@ -352,8 +354,9 @@
           rel: 0
         },
         events: {
-          onReady: () => {
+          onReady: (event) => {
             ytPlayerReady = true;
+            diag('PLAYER_ON_READY', {video:event.target?.getVideoData?.() || null});
             if (pendingYoutubeAction) {
               const action = pendingYoutubeAction;
               pendingYoutubeAction = null;
