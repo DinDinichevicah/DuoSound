@@ -833,22 +833,21 @@ app.get('/api/insights', requireSession, async (req, res) => {
       ),
       pool.query(
         `SELECT track, artist,
-                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
-                FROM plays WHERE google_id = $1
+                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
+         FROM plays WHERE google_id = $1
          GROUP BY track, artist
          ORDER BY plays DESC, track ASC
          LIMIT 100`, [id]
       ),
       pool.query(
         `SELECT date_trunc('day', started_at)::date AS day,
-                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
-                COALESCE(SUM(seconds_played), 0)::bigint AS seconds_listened
+                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
          FROM plays WHERE google_id = $1 AND started_at >= now() - interval '365 days'
          GROUP BY 1 ORDER BY 1 ASC`, [id]
       )
     ]);
     res.json({
-      summary: summary.rows[0] || { plays: 0, seconds_listened: 0, unique_tracks: 0, unique_artists: 0 },
+      summary: summary.rows[0] || { plays: 0, unique_tracks: 0, unique_artists: 0 },
       top_tracks: topTracks.rows,
       activity: activity.rows
     });
@@ -857,7 +856,6 @@ app.get('/api/insights', requireSession, async (req, res) => {
     res.status(500).json({ error: 'insights_failed' });
   }
 });
-
 
 app.get('/api/insights/track', requireSession, async (req, res) => {
   const track = typeof req.query.track === 'string' ? req.query.track.trim().slice(0, 300) : '';
@@ -873,8 +871,7 @@ app.get('/api/insights/track', requireSession, async (req, res) => {
       ),
       pool.query(
         `SELECT date_trunc('day',started_at)::date AS day,
-                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
-                COALESCE(SUM(seconds_played),0)::bigint AS seconds_listened
+                COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
          FROM plays WHERE google_id=$1 AND track=$2 AND ($3='' OR artist=$3)
            AND started_at >= now() - interval '365 days'
          GROUP BY 1 ORDER BY 1 ASC`,
@@ -885,11 +882,9 @@ app.get('/api/insights/track', requireSession, async (req, res) => {
   } catch (error) { console.error('Track insights failed:', error.message); res.status(500).json({ error: 'track_insights_failed' }); }
 });
 
-// Public leaderboard exposes aggregate listening counts and a display label only.
-// Forest contents, track history and listening-time details are not exposed here.
+// Public leaderboard shows only scrobble counts and display names.
 app.get('/api/leaderboard', async (req, res) => {
   const scope = req.query.scope === 'friends' ? 'friends' : 'global';
-  
   try {
     let result;
     if (scope === 'friends') {
@@ -905,24 +900,19 @@ app.get('/api/leaderboard', async (req, res) => {
            FROM friendships f WHERE f.user_low=$1 OR f.user_high=$1
          )
          SELECT p.display_name,
-                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays,
+                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30)::int AS plays
          FROM members m JOIN user_profiles p ON p.google_id=m.google_id
          LEFT JOIN plays pl ON pl.google_id=m.google_id
          GROUP BY p.google_id,p.display_name
-         ORDER BY CASE WHEN $2='time' THEN COALESCE(SUM(pl.seconds_played),0)
-                       ELSE COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished) END DESC,
-                  p.display_name ASC LIMIT 100`, [session.google_id, metric]
+         ORDER BY plays DESC, p.display_name ASC LIMIT 100`, [session.google_id]
       );
     } else {
       result = await pool.query(
         `SELECT p.display_name,
-                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished)::int AS plays,
-                COALESCE(SUM(pl.seconds_played),0)::bigint AS seconds_listened
+                COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30)::int AS plays
          FROM user_profiles p LEFT JOIN plays pl ON pl.google_id=p.google_id
          GROUP BY p.google_id,p.display_name
-         ORDER BY CASE WHEN $1='time' THEN COALESCE(SUM(pl.seconds_played),0)
-                       ELSE COUNT(DISTINCT pl.id) FILTER (WHERE pl.seconds_played >= 30 OR pl.finished) END DESC,
-                  p.display_name ASC LIMIT 100`, [metric]
+         ORDER BY plays DESC, p.display_name ASC LIMIT 100`
       );
     }
     res.json({ scope, items: result.rows.map(({ display_name, plays }, index) => ({ rank:index+1, display_name, plays })) });
