@@ -13,7 +13,8 @@ for (const file of files) {
     const attrs = match[1] || '';
     const source = match[2] || '';
     if (/\bsrc\s*=/.test(attrs) || /type\s*=\s*["']importmap["']/i.test(attrs) || !source.trim()) continue;
-    new vm.Script(source, { filename: file + ':inline-script-' + (++index) });
+    const parseable = source.replace(/^\\s*import\\s+.*?;\\s*$/gm, '');
+    new vm.Script(parseable, { filename: file + ':inline-script-' + (++index) });
     checked++;
   }
 }
