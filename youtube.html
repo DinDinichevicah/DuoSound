@@ -453,7 +453,8 @@
         startedAt: Date.now(), seconds: 0, playingSince: 0, reported: false
       };
       youtubeSession.playingSince = Date.now();
-      window.__duoYTPlaying = true;\n      syncMediaSession(video);
+      window.__duoYTPlaying = true;
+      syncMediaSession(video);
       diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});
       window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' }, location.origin);
     }
@@ -477,10 +478,12 @@
           youtubeSession.playingSince = 0;
         }
         window.__duoYTPlaying = false;
+        setMediaPlaybackState('paused');
         window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
       } else if (event.data === YT.PlayerState.ENDED) {
         finishYoutubeSession(true);
         window.__duoYTPlaying = false;
+        setMediaPlaybackState('paused');
         window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
         try {
           const loaded = ytPlayer.getPlaylist && ytPlayer.getPlaylist();
