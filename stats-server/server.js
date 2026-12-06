@@ -184,6 +184,14 @@ async function init() {
     )
   `);
   await pool.query('CREATE INDEX IF NOT EXISTS user_sessions_expiry_idx ON user_sessions (expires_at)');
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_preferences (
+      session_id TEXT PRIMARY KEY REFERENCES user_sessions(session_id) ON DELETE CASCADE,
+      region TEXT NOT NULL DEFAULT 'FI',
+      music_channels JSONB NOT NULL DEFAULT '[]'::jsonb,
+      updated_at TIMESTAMPTZ DEFAULT now()
+    )
+  `);
 }
 
 app.get('/health', (req, res) => res.json({ ok: true }));
@@ -263,6 +271,57 @@ app.post('/auth/logout', async (req, res) => {
 app.get('/api/account', requireSession, (req, res) => {
   const { email, name, picture } = req.duoSession;
   res.json({ signedIn: true, email, name, picture });
+});
+
+// User choices live on the server and follow the signed-in DuoSound account.
+app.get('/api/preferences', requireSession, async (req, res) => {
+  try {
+    const result = await pool.query('SELECT region, music_channels FROM user_preferences WHERE session_id = $1', [req.duoSession.session_id]);
+    const row = result.rows[0] || {};
+    res.json({ region: row.region || 'FI', musicChannels: row.music_channels || [] });
+  } catch (error) {
+    console.error('Preferences read failed:', error.message);
+    res.status(500).json({ error: 'preferences_read_failed' });
+  }
+});
+
+app.put('/api/preferences', requireSession, async (req, res) => {
+  const allowedRegions = new Set(['FI','RU','US','GB','DE','FR','SE','NO','DK','PL','UA','JP','KR','BR','CA','AU','ES','IT','NL','TR','IN']);
+  const region = String(req.body?.region || 'FI').toUpperCase();
+  const channels = Array.isArray(req.body?.musicChannels) ? req.body.musicChannels : [];
+  const musicChannels = [...new Set(channels.filter(item => typeof item === 'string' && /^[a-zA-Z0-9_-]{6,40}$/.test(item)))].slice(0, 100);
+  if (!allowedRegions.has(region)) return res.status(400).json({ error: 'invalid_region' });
+  try {
+    const result = await pool.query(
+      `INSERT INTO user_preferences (session_id, region, music_channels)
+       VALUES ($1, $2, $3::jsonb)
+       ON CONFLICT (session_id) DO UPDATE SET region = EXCLUDED.region, music_channels = EXCLUDED.music_channels, updated_at = now()
+       RETURNING region, music_channels`,
+      [req.duoSession.session_id, region, JSON.stringify(musicChannels)]
+    );
+    res.json({ region: result.rows[0].region, musicChannels: result.rows[0].music_channels });
+  } catch (error) {
+    console.error('Preferences write failed:', error.message);
+    res.status(500).json({ error: 'preferences_write_failed' });
+  }
+});
+
+app.get('/api/channels/:channelId/videos', requireSession, async (req, res) => {
+  try {
+    const channelId = String(req.params.channelId || '');
+    if (!/^[a-zA-Z0-9_-]{6,40}$/.test(channelId)) return res.status(400).json({ error: 'invalid_channel_id' });
+    const youtube = authenticatedYoutube(req.duoSession);
+    const response = await youtube.search.list({ part: 'snippet', channelId, type: 'video', order: 'date', maxResults: 24 });
+    res.json({ items: (response.data.items || []).map(item => ({
+      id: item.id?.videoId,
+      title: item.snippet?.title || '',
+      channel: item.snippet?.channelTitle || '',
+      thumbnail: item.snippet?.thumbnails?.medium?.url || item.snippet?.thumbnails?.default?.url || ''
+    })).filter(item => item.id) });
+  } catch (error) {
+    const result = safeError(error);
+    res.status(result.status).json({ error: 'channel_videos_failed', message: result.message });
+  }
 });
 
 app.get('/api/playlists', requireSession, async (req, res) => {
