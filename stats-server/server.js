@@ -488,9 +488,6 @@ app.post('/plays', requireStatsAuth, async (req, res) => {
 
 // Сколько раз сыграна каждая песня (считаем только нормальные прослушивания: 30 сек или дослушано)
 app.get('/counts', requireStatsAuth, async (req, res) => {
-  if (req.get('x-api-key') !== process.env.API_KEY) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   try {
     const result = await pool.query(
       `SELECT n.track AS track, COALESCE(m.plays, c.plays, 0) AS plays
@@ -509,9 +506,6 @@ app.get('/counts', requireStatsAuth, async (req, res) => {
 
 // Сохраняет названия песен, которые открыты в плеере
 app.post('/tracks', requireStatsAuth, async (req, res) => {
-  if (req.get('x-api-key') !== process.env.API_KEY) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const raw = req.body && Array.isArray(req.body.names) ? req.body.names : [];
   const names = raw.filter((n) => typeof n === 'string' && n.length > 0 && n.length < 300).slice(0, 500);
   try {
@@ -527,9 +521,6 @@ app.post('/tracks', requireStatsAuth, async (req, res) => {
 
 // Ручная правка числа прослушиваний для песни
 app.post('/manual', requireStatsAuth, async (req, res) => {
-  if (req.get('x-api-key') !== process.env.API_KEY) {
-    return res.status(401).json({ error: 'unauthorized' });
-  }
   const { track, plays } = req.body || {};
   if (!track || typeof plays !== 'number' || plays < 0) {
     return res.status(400).json({ error: 'bad input' });
