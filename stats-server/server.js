@@ -19,8 +19,22 @@ const allowedOrigins = [...new Set([
 
 app.use((req, res, next) => {
   const origin = req.get('origin');
-  if (origin && !allowedOrigins.includes(origin)) return res.status(403).json({ error: 'origin_not_allowed' });
-  if (origin && allowedOrigins.includes(origin)) {
+  let sameOrigin = false;
+  if (origin) {
+    try {
+      // Same-origin browser requests must work even when APP_URL is configured
+      // for a different public alias. Compare against the actual host serving
+      // this request before applying the cross-origin allowlist.
+      sameOrigin = new URL(origin).host === req.get('host');
+    } catch (_) {
+      return res.status(403).json({ error: 'invalid_origin' });
+    }
+  }
+  const explicitlyAllowed = origin && allowedOrigins.includes(origin);
+  if (origin && !sameOrigin && !explicitlyAllowed) {
+    return res.status(403).json({ error: 'origin_not_allowed' });
+  }
+  if (origin && explicitlyAllowed && !sameOrigin) {
     res.set('Access-Control-Allow-Origin', origin);
     res.set('Vary', 'Origin');
     res.set('Access-Control-Allow-Credentials', 'true');
