@@ -301,7 +301,7 @@
         if (!youtubeApiTimeout) {
           youtubeApiTimeout = setTimeout(() => {
             youtubeApiTimeout = null;
-            if (!ytApiReady) status('YouTube-плеер не загрузился. Проверь блокировщик рекламы/сети и обнови страницу.');
+            if (!ytApiReady || !ytPlayerReady) status('YouTube-плеер не загрузился. Проверь блокировщик рекламы/сети и обнови страницу.');
           }, 12000);
         }
         return;
