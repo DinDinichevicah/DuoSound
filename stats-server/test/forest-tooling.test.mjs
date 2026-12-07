@@ -157,7 +157,9 @@ test('YouTube скроббл фиксируется на сервере и из�
 
 test('Единый поток музыкальных событий: плеер → оболочка → лес, без дублирования архитектуры', () => {
   // Оба источника говорят оболочке на одном языке; оболочка пересылает лесу без зависания на источнике.
-  assert.ok(youtube.includes("postToParent({type:'duosound:queue',items:youtubeQueue.slice(0,50)"));
+  assert.ok(youtube.includes("postToParent({type:'duosound:queue',source:'youtube',items:youtubeQueue.slice(0,50)"));
+  assert.ok(youtube.includes("currentIndex:currentQueueIndex"));
+  assert.ok(youtube.includes("if(event.data.action==='shuffle'){shuffleYoutubeQueue();return;}"));
   assert.ok(indexPage.includes("source: 'local', state: 'playing'"));
   assert.ok(indexPage.includes("source: 'local', state: 'paused'"));
   assert.ok(indexPage.includes("source: 'local', position: player.currentTime || 0"));
