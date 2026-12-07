@@ -159,10 +159,14 @@ test('Локальный плеер использует общий трансп
   assert.ok(indexPage.includes("type: 'duosound:request-command', source: 'local', action"));
   assert.ok(indexPage.includes("event.data.type === 'duosound:play-track'"));
   assert.ok(indexPage.includes("if (action === 'shuffle') shuffleLocal()"));
+  assert.ok(indexPage.includes("function publishLocalQueue()"));
+  assert.ok(indexPage.includes("source: 'local', items, currentIndex: orderPosition"));
   assert.ok(appShell.includes("musicCore.registerAdapter('local'"));
   assert.ok(appShell.includes("event.source===musicFrame.contentWindow && data.source==='local'"));
   assert.ok(appShell.includes("if(method && musicCore && activeSource==='local')"));
   assert.ok(appShell.includes("sendTo('local',{type:'duosound:command',action:'next'})"));
+  assert.ok(appShell.includes("data.source==='youtube'||data.source==='local'"));
+  assert.ok(appShell.includes("activeQueueSource==='local'"));
 });
 
 test('Единый поток музыкальных событий: плеер → оболочка → лес, без дублирования архитектуры', () => {
