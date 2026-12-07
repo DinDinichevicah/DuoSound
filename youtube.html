@@ -948,6 +948,7 @@
         const updated = videos.concat(fresh);
         playlistVideoCache.set(playlistId, updated);
         playlistPageTokens.set(playlistId, batch.nextPageToken || '');
+        writeSaved('duosound.cache.playlist-token:' + playlistId, batch.nextPageToken || '');
         writePlaylistCache('playlist:' + playlistId, updated);
         youtubeQueue = updated.slice();
         renderVideos($('playlistVideoCards'), updated);
@@ -990,13 +991,14 @@
         let videos = !force ? (playlistVideoCache.get(playlist.id) || readPlaylistCache('playlist:' + playlist.id)) : null;
         if (videos) {
           playlistVideoCache.set(playlist.id, videos);
-          // Legacy caches may contain the entire playlist; fetch a token only when the cache is empty.
-          playlistPageTokens.set(playlist.id, '');
+          // Keep the continuation token across reloads so long playlists remain pageable.
+          playlistPageTokens.set(playlist.id, readSaved('duosound.cache.playlist-token:' + playlist.id) || '');
         } else {
           $('playlistVideoCards').innerHTML = '<div class="empty">Загружаем первые 100 песен…</div>';
           const batch = await fetchPlaylistBatch(playlist.id);
           videos = batch.items;
           playlistPageTokens.set(playlist.id, batch.nextPageToken || '');
+          writeSaved('duosound.cache.playlist-token:' + playlist.id, batch.nextPageToken || '');
           playlistVideoCache.set(playlist.id, videos);
           writePlaylistCache('playlist:' + playlist.id, videos);
         }
