@@ -1061,11 +1061,15 @@ function animateAtmosphere(t) {
 }
 
 const clock = new THREE.Clock();
-let frameN = 0, forestFrame = 0, forestVisible = !document.hidden, lastForestRender = 0;
-function setForestActive(active) {
-  forestVisible = Boolean(active) && !document.hidden;
+let frameN = 0, forestFrame = 0, forestInViewport = true, forestVisible = false, lastForestRender = 0;
+function syncForestActivity() {
+  forestVisible = forestInViewport && !document.hidden;
   if (forestVisible && !forestFrame) forestFrame = requestAnimationFrame(loop);
   if (!forestVisible && forestFrame) { cancelAnimationFrame(forestFrame); forestFrame = 0; }
+}
+function setForestActive(active) {
+  forestInViewport = Boolean(active);
+  syncForestActivity();
 }
 function loop(now) {
   forestFrame = 0;
@@ -1083,7 +1087,7 @@ function loop(now) {
   }
   forestFrame = requestAnimationFrame(loop);
 }
-document.addEventListener('visibilitychange', () => setForestActive(forestVisible));
+document.addEventListener('visibilitychange', syncForestActivity);
 if ('IntersectionObserver' in window) {
   const forestObserver = new IntersectionObserver(entries => setForestActive(entries.some(entry => entry.isIntersecting)), { threshold: 0.01 });
   forestObserver.observe(renderer.domElement);
