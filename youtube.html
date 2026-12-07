@@ -648,7 +648,7 @@
         window.__duoYTPlaying = false;
         setMediaPlaybackState('paused');
         postToParent({ type: 'duosound:state', source: 'youtube', state: 'paused' });
-        playNextQueuedVideo();
+        postToParent({ type: 'duosound:ended', source: 'youtube' });
       }
     }
     let youtubeEmbedRetryId = null;
