@@ -222,7 +222,7 @@
         try{
           if(add){const r=await fetch('/api/friends/requests',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:add.dataset.addFriend})});if(!r.ok)throw new Error('Не удалось отправить заявку.');add.disabled=true;add.textContent='Отправлено';}
           if(decision){const r=await fetch('/api/friends/requests/'+decision.dataset.request+'/'+decision.dataset.action,{method:'POST',credentials:'include'});if(!r.ok)throw new Error('Не удалось обновить заявку.');loadFriends();}
-          if(open){const r=await fetch('/api/friends/'+encodeURIComponent(open.dataset.openFriend)+'/forest',{credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error==='forest_private'?'Лес закрыт для просмотра.':'Не удалось открыть лес.');viewedFriendForest=d;activate('forest');document.getElementById('forestFrame').contentWindow.postMessage({type:'duosound:friend-forest',profile:d.profile,tracks:d.tracks},location.origin);hintNode.textContent='Лес друга: '+d.profile.display_name;}
+          if(open){const r=await fetch('/api/friends/'+encodeURIComponent(open.dataset.openFriend)+'/forest',{credentials:'include'});const d=await r.json();if(!r.ok)throw new Error(d.error==='forest_private'?'Лес закрыт для просмотра.':'Не удалось открыть лес.');viewedFriendForest=d;activate('forest');sendTo('forest',{type:'duosound:friend-forest',profile:d.profile,tracks:d.tracks});hintNode.textContent='Лес друга: '+d.profile.display_name;}
         }catch(err){alert(err.message);}
       });
       buttons.forEach(button=>button.addEventListener('click',()=>{if(button.dataset.view==='insights')loadInsights();if(button.dataset.view==='friends')loadFriends();}));
@@ -304,21 +304,21 @@
       document.getElementById('nextTrack').addEventListener('click',()=>command('next'));
       document.getElementById('previousTrack').addEventListener('click',()=>command('previous'));
       const hintNode = document.getElementById('playbackHint');
-      const pendingFrameMessages = { local: [], youtube: [] };
+      const pendingFrameMessages = { local: [], youtube: [], forest: [] };
       function flushFrameMessages(source) {
-        const frame = source === 'local' ? musicFrame : youtubeFrame;
+        const frame = source === 'local' ? musicFrame : source === 'youtube' ? youtubeFrame : document.getElementById('forestFrame');
         if (!frame || !frame.contentWindow || frame.dataset.ready !== '1') return;
         const pending = pendingFrameMessages[source];
         while (pending.length) frame.contentWindow.postMessage(pending.shift(), location.origin);
       }
-      [ ['local', musicFrame], ['youtube', youtubeFrame] ].forEach(([source, frame]) => {
+      [ ['local', musicFrame], ['youtube', youtubeFrame], ['forest', document.getElementById('forestFrame')] ].forEach(([source, frame]) => {
         frame.addEventListener('load', () => {
           frame.dataset.ready = '1';
           flushFrameMessages(source);
         });
       });
       function sendTo(source, message) {
-        const frame = source === 'local' ? musicFrame : youtubeFrame;
+        const frame = source === 'local' ? musicFrame : source === 'youtube' ? youtubeFrame : document.getElementById('forestFrame');
         if (!frame || !frame.contentWindow) return;
         if (frame.dataset.ready !== '1') {
           pendingFrameMessages[source].push(message);
