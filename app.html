@@ -296,7 +296,23 @@
           if(data.duration)hintNode.textContent=Math.floor(data.position)+' / '+Math.floor(data.duration)+' сек';
           document.getElementById('playerSeek').value=currentDuration?Math.round(currentPosition/currentDuration*1000):0;
         }
-        if(data.type==='duosound:queue'){expandedQueue=Array.isArray(data.items)?data.items:[];renderExpandedQueue();}
+        if(data.type==='duosound:queue'){
+          expandedQueue=Array.isArray(data.items)?data.items:[];
+          if(musicCore&&data.source==='youtube'){
+            const currentIndex=Number.isInteger(data.currentIndex)?data.currentIndex:-1;
+            const upcoming=expandedQueue.slice(Math.max(0,currentIndex+1)).map(item=>({
+              source:'youtube',
+              id:String(item.id||''),
+              title:item.title||'Без названия',
+              artist:item.channel||'',
+              artwork:item.thumbnail||'',
+              duration:Number(item.duration)||0,
+              metadata:{external:true}
+            })).filter(item=>item.id);
+            try{musicCore.replaceQueue(upcoming);}catch(error){hintNode.textContent='Не удалось синхронизировать очередь: '+error.message;}
+          }
+          renderExpandedQueue();
+        }
         if(data.type==='duosound:tree-select'){openTreeCard(data.name,data.plays,Boolean(data.remote));}
       });
     })();
