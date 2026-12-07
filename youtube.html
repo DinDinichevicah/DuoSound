@@ -155,7 +155,7 @@
       <section id="searchPage" class="hidden"><h1>Результаты поиска</h1><p class="muted" id="searchLabel"></p><div class="grid" id="searchGrid"></div></section>
       <section id="playlistsPage" class="hidden"><div class="hero"><div><h1>Мои плейлисты</h1><p class="muted">Плейлисты твоего YouTube-аккаунта.</p></div><button class="ghost" id="refreshPlaylists">Обновить</button></div><div class="playlist-grid" id="playlistsGrid"></div></section>
       <section id="playlistPage" class="hidden"><button class="ghost" id="backPlaylists">← Все плейлисты</button><h1 id="playlistTitle" style="margin-top:18px"></h1><div class="grid" id="playlistVideos"></div></section>
-      <section id="jamPage" class="hidden"><div class="hero"><div><h1>Твой Jam</h1><p class="muted">Персональная подборка на основе твоей истории прослушивания.</p><p class="muted" id="jamSeed"></p></div><button class="ghost" id="refreshJam" type="button">Обновить Jam</button></div><div class="grid" id="jamGrid"><div class="empty">Загружаем твою подборку…</div></div><p class="status" id="jamHint"></p></section>
+      <section id="jamPage" class="hidden"><div class="hero"><div><h1>Твой Jam</h1><p class="muted">Музыкальная подборка — только песни и музыкальные выступления.</p><p class="muted" id="jamSeed"></p></div><button class="ghost" id="refreshJam" type="button">Обновить Jam</button></div><div class="player-actions"><button class="primary" id="playJamPlaylist" type="button">▶ Слушать Jam</button><button class="ghost" id="shuffleJamPlaylist" type="button">🔀 Перемешать Jam</button></div><div class="grid" id="jamGrid"><div class="empty">Загружаем твою подборку…</div></div><p class="status" id="jamHint"></p></section>
       <section id="subscriptionsPage" class="hidden"><div class="hero"><div><h1>Подписки</h1><p class="muted">Музыкальные каналы и остальные подписки YouTube.</p></div><button class="ghost" id="refreshSubscriptions">Обновить</button></div><h2 class="section-title">♫ Музыкальные подписки</h2><div class="sublist" id="musicChannelsGrid"></div><h2 class="section-title">Обычные подписки</h2><div class="sublist" id="subscriptionsGrid"></div></section>
       <section id="playerPage" class="hidden"><div class="hero"><div><h1>YouTube-плеер</h1><p class="muted">Вставь ссылку на видео или плейлист.</p></div></div><div class="urlbar"><input id="playerUrl" placeholder="Ссылка на YouTube-видео или плейлист"><button class="primary" id="playUrlBtn">Открыть</button></div><div class="player-wrap"><div><div class="video" id="youtubePlayerHost" aria-label="YouTube player"></div><div class="now"><h2 id="nowTitle">Ничего не воспроизводится</h2><p class="muted" id="nowChannel">Выбери видео или вставь ссылку.</p></div><div class="player-actions"><button class="ghost like-video" id="likeVideo" type="button" aria-pressed="false">👍 Нравится</button><button class="ghost" id="shuffleVideos" type="button">🔀 Перемешать плейлист</button></div><div class="player-tabs"><button class="ghost active" type="button" data-player-tab="video">Видео</button><button class="ghost" type="button" data-player-tab="comments">Комментарии</button></div><div id="videoPanel" class="player-panel"><p class="muted">Официальный YouTube-плеер. Очередь управляется из выбранного плейлиста.</p></div><div id="commentsPanel" class="hidden"></div></div><div><h2 class="section-title" style="margin-top:0">Очередь плейлиста</h2><div id="youtubeQueue" class="data-list"><div class="empty">Очередь появится после выбора плейлиста.</div></div><p class="muted" style="font-size:12px;margin-top:16px">Если видео запрещает воспроизведение на сторонних сайтах, открой его напрямую на YouTube.</p><h2 class="section-title related-aside">Похожие видео</h2><div id="relatedAsideGrid" class="data-list"><div class="empty">Похожие видео появятся после выбора видео.</div></div></div></div><div class="diagnostic-actions"><button class="ghost" id="toggleDiagnostics" type="button">🛠 Диагностика YouTube</button></div><section id="diagnostics" hidden><h2 class="section-title" style="margin-top:0">Диагностика YouTube</h2><p class="muted">Если видео не запускается, скопируй журнал и отправь его сюда.</p><div class="diagnostic-actions"><button class="primary" id="copyDiagnostics" type="button">Скопировать диагностику</button><button class="ghost" id="clearDiagnostics" type="button">Очистить</button></div><pre id="diagnosticLog">Ожидание событий плеера…</pre></section></section>
       <section id="localPage" class="hidden"><h1>Локальные аудиофайлы</h1><input type="file" id="picker" accept="audio/*,.flac" multiple><ul id="localList"></ul><audio id="localPlayer" controls style="width:100%"></audio></section>
@@ -349,7 +349,8 @@
           grid.innerHTML = '<div class="empty">' + escapeHtml(data.message || 'Подходящих музыкальных видео пока нет. Добавь музыкальные каналы в подписки или послушай ещё несколько треков.') + '</div>';
           return;
         }
-        renderVideos(grid, items);
+        jamPlaylistItems = items;
+        renderJamPlaylist(grid, items);
         hint.textContent = data.refreshCooldown
           ? 'Эту подборку обновляли меньше минуты назад. Подожди немного перед следующим обновлением.'
           : 'Подборка собрана по твоим прослушиваниям и поиску похожей музыки на YouTube.';
@@ -380,6 +381,22 @@
     }
     function escapeHtml(value) { return String(value || '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
     function escapeAttr(value) { return escapeHtml(value).replace(/"/g, '&quot;'); }
+    function renderJamPlaylist(container, items) {
+      container.innerHTML = '';
+      if (!items.length) { container.innerHTML = '<div class="empty">В Jam пока нет подтверждённых музыкальных видео.</div>'; return; }
+      items.forEach((item, index) => {
+        const tile = document.createElement('article');
+        tile.className = 'tile';
+        tile.innerHTML = '<img class="thumb" loading="lazy" src="' + escapeAttr(item.thumbnail) + '" alt=""><h3>' + escapeHtml(item.title) + '</h3><p>' + escapeHtml(item.channel) + '</p>';
+        tile.addEventListener('click', () => {
+          finishYoutubeSession(false);
+          youtubeQueue = jamPlaylistItems.slice();
+          currentQueueIndex = index;
+          playQueueIndex(index);
+        });
+        container.appendChild(tile);
+      });
+    }
     function renderVideos(container, items) {
       container.innerHTML = '';
       if (!items.length) { container.innerHTML = '<div class="empty">Ничего не найдено.</div>'; return; }
@@ -392,8 +409,29 @@
       });
     }
     let currentVideoId = null;
+    let jamPlaylistItems = [];
     let youtubeQueue = [];
     let currentQueueIndex = -1;
+    $('playJamPlaylist')?.addEventListener('click', () => {
+      if (!jamPlaylistItems.length) { status('Сначала собери Jam — пока в нём нет песен.'); return; }
+      finishYoutubeSession(false);
+      youtubeQueue = jamPlaylistItems.slice();
+      currentQueueIndex = -1;
+      playQueueIndex(0);
+      status('Воспроизводится твой Jam-плейлист.');
+    });
+    $('shuffleJamPlaylist')?.addEventListener('click', () => {
+      if (jamPlaylistItems.length < 2) { status('Для перемешивания нужно хотя бы две песни в Jam.'); return; }
+      finishYoutubeSession(false);
+      youtubeQueue = jamPlaylistItems.slice();
+      for (let i = youtubeQueue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [youtubeQueue[i], youtubeQueue[j]] = [youtubeQueue[j], youtubeQueue[i]];
+      }
+      currentQueueIndex = -1;
+      playQueueIndex(0);
+      status('Jam перемешан — играем плейлист.');
+    });
     try{const saved=JSON.parse(readSaved('duosound.youtube.playback.v1')||'{}');currentVideoId=typeof saved.id==='string'?saved.id:null;youtubeQueue=Array.isArray(saved.queue)?saved.queue.slice(0,100):[];if(saved.title)$('nowTitle').textContent=saved.title;if(saved.channel)$('nowChannel').textContent=saved.channel;if(saved.playlistId)selectedPlaylistId=saved.playlistId;currentQueueIndex=Number.isInteger(saved.queueIndex)?saved.queueIndex:youtubeQueue.findIndex(v=>v.id===currentVideoId);}catch(_){}
     function persistPlayback(){writeSaved('duosound.youtube.playback.v1',JSON.stringify({id:currentVideoId,queue:youtubeQueue,queueIndex:currentQueueIndex,playlistId:selectedPlaylistId,title:$('nowTitle')?.textContent||'',channel:$('nowChannel')?.textContent||'',savedAt:Date.now()}));}
     let ytPlayer = null;
