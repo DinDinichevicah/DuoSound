@@ -47,14 +47,77 @@ body{padding:clamp(16px,2.8vw,34px);background:radial-gradient(ellipse at 78% -1
 #info{text-align:center;font-size:.9em;opacity:.8}.zoom{text-align:center;margin:8px 0}.zoom button{padding:8px 14px;margin:0 4px}
 #forest:fullscreen{width:100vw;height:100vh;max-width:none;margin:0;border-radius:0}
 @media(max-width:640px){body{padding:10px}#localPlayerSection{min-height:calc(100vh - 20px);padding:16px;border-radius:16px}.library-head{display:block}.library-count{display:inline-block;margin-top:13px}.library-drop{padding:13px}.library-actions button{flex:1}.library-actions #searchTracks{flex-basis:100%}#list li{padding:10px}.track-detail{display:none}.forest-panel{border-radius:16px}.forest-panel-head{padding:14px}#forest3d{height:62vh;min-height:360px}}
+ 
+/* DuoSound library — cohesive music-first player */
+#localPlayerSection{width:min(100%,1480px);min-height:calc(100vh - 48px);padding:clamp(22px,3vw,40px);background:radial-gradient(ellipse at 8% 0%,#35284466 0,transparent 42%),linear-gradient(145deg,#1b1d27,#14161e 72%);border-color:#343542}
+.library-head{align-items:center;margin-bottom:25px;padding-bottom:22px;border-bottom:1px solid #303341}
+.library-head h2{font-size:clamp(28px,3.5vw,42px);letter-spacing:-1.5px}
+.library-kicker{color:#d9a7ff;letter-spacing:2.4px}
+.library-count{border-color:#554563;background:#292333;color:#ead7ff}
+.now-playing{display:grid;grid-template-columns:minmax(190px,280px) minmax(0,1fr);gap:clamp(20px,3vw,38px);align-items:center;padding:clamp(18px,2.4vw,30px);margin:0 0 22px;border:1px solid #353342;border-radius:20px;background:linear-gradient(115deg,#282333,#20232e 68%,#1b2029);box-shadow:0 18px 48px #0003}
+.cover-art{position:relative;aspect-ratio:1;max-width:280px;width:100%;overflow:hidden;display:grid;place-items:center;border-radius:16px;background:radial-gradient(circle at 70% 28%,#e2baff88 0 2%,transparent 27%),radial-gradient(circle at 25% 78%,#9adfce88 0 1%,transparent 36%),linear-gradient(145deg,#71568b,#353047 52%,#263b45);box-shadow:0 15px 40px #0005,inset 0 0 0 1px #ffffff20}
+.cover-art:before,.cover-art:after{content:"";position:absolute;width:75%;aspect-ratio:1;border:1px solid #ffffff35;border-radius:50%;transform:rotate(-25deg) scaleY(.55)}
+.cover-art:after{width:52%;border-color:#ffffff55;transform:rotate(40deg) scaleY(.72)}
+.cover-orbit{position:absolute;width:120%;height:45%;border:1px solid #ffffff40;border-radius:50%;transform:rotate(-35deg)}
+.cover-glyph{font-size:clamp(72px,9vw,116px);font-weight:300;color:#fff;line-height:1;text-shadow:0 6px 25px #1b132b88;z-index:1}
+.cover-art small{position:absolute;left:16px;bottom:14px;color:#fff9;font-size:9px;letter-spacing:2px;font-weight:800}
+.now-playing-main{min-width:0}
+.now-playing-label{display:flex;align-items:center;gap:8px;color:#c9a5e8;font-size:10px;font-weight:850;letter-spacing:2px}
+.playing-dot{width:7px;height:7px;border-radius:50%;background:#9be2c9;box-shadow:0 0 12px #9be2c9}
+#nowPlayingTitle{font-size:clamp(22px,3vw,34px);line-height:1.15;letter-spacing:-.8px;margin:12px 0 6px;color:#f5f1fa;overflow-wrap:anywhere}
+#nowPlayingArtist{margin:0 0 12px;color:#a5a6b5;font-size:13px}
+#audioVisualizer{display:block;width:100%;height:78px;border-radius:10px;background:linear-gradient(90deg,#a77bce0c,#9be2c90c);margin:10px 0 4px}
+.seek-row{display:flex;align-items:center;gap:10px;color:#9c9cab;font-size:11px;font-variant-numeric:tabular-nums}
+#seekLocal{flex:1;min-width:0}
+input[type=range]{accent-color:#d9a7ff;cursor:pointer}
+.transport{display:flex;align-items:center;gap:13px;margin-top:14px}
+.transport button{width:38px;height:38px;border:1px solid #454052;border-radius:50%;background:#292a36;color:#eee7f7;font-size:15px}
+.transport button:hover{background:#393448;border-color:#9b79b5}
+.transport .transport-main{width:48px;height:48px;background:#d9a7ff;border-color:#d9a7ff;color:#20172a;font-size:19px;box-shadow:0 5px 20px #d9a7ff33}
+.transport .transport-main:hover{background:#e5c5ff}
+.transport-spacer{flex:1}
+.volume-icon{color:#b8b4c2}
+#volumeLocal{width:90px}
+#player{display:none}
+.library-drop{border-color:#494256;background:#20212b}
+.library-drop:hover{border-color:#c49ae4;background:#292333}
+.library-drop-icon{background:#393044;color:#e1bfff}
+.library-actions button.primary{background:#d9a7ff;border-color:#d9a7ff;color:#241a2d}
+.library-actions button.primary:hover:not(:disabled){background:#e7caff}
+#searchTracks:focus{border-color:#9d79b8;box-shadow:0 0 0 3px #d9a7ff1c}
+#list{max-height:min(52vh,560px);border-color:#353642;background:#151720}
+#list li{padding:12px 15px;border-bottom-color:#282a35}
+#list li.active{background:linear-gradient(90deg,#332a40,#272a35);color:#f1dcff}
+#list li .play-btn{border-color:#594a69;background:#30283a;color:#e5c6ff}
+.local-hint{margin-top:18px}
+@media(max-width:720px){.now-playing{grid-template-columns:110px minmax(0,1fr);gap:16px;padding:14px}.cover-art{border-radius:12px}.cover-glyph{font-size:56px}.cover-art small{font-size:7px;left:8px;bottom:8px}.now-playing-label{font-size:9px}#nowPlayingTitle{font-size:20px}.transport{gap:8px}.transport button{width:34px;height:34px}.transport .transport-main{width:42px;height:42px}#volumeLocal{width:62px}}
+@media(max-width:480px){.now-playing{grid-template-columns:1fr}.cover-art{width:132px;margin:0 auto}.now-playing-main{width:100%}}
+
 </style>
 </head>
 <body>
   <div id="localPlayerSection" class="local-card">
     <div class="library-head">
-      <div><span class="library-kicker">YOUR SOUND · LOCAL LIBRARY</span><h2>Твоя музыкальная полка</h2><p>Добавляй музыку с устройства, собирай очередь и возвращайся к своей библиотеке после перезагрузки. Файлы остаются в этом браузере и не загружаются на сервер.</p></div>
+      <div><span class="library-kicker">DUOSOUND / YOUR LIBRARY</span><h2>Музыка, которая твоя.</h2><p>Личная коллекция, локально на устройстве. Выбирай трек — и пусть лес услышит его вместе с тобой.</p></div>
       <span class="library-count" id="libraryCount">0 треков</span>
     </div>
+    <section class="now-playing" aria-label="Сейчас играет">
+      <div class="cover-art" id="coverArt"><span class="cover-orbit"></span><span class="cover-glyph">♫</span><small>DUO / SOUND</small></div>
+      <div class="now-playing-main">
+        <span class="now-playing-label"><i class="playing-dot"></i> NOW PLAYING</span>
+        <h3 id="nowPlayingTitle">Выбери свой первый трек</h3>
+        <p id="nowPlayingArtist">Твоя локальная коллекция</p>
+        <canvas id="audioVisualizer" width="900" height="110" aria-label="Визуализация аудиосигнала"></canvas>
+        <div class="seek-row"><span id="currentTime">0:00</span><input id="seekLocal" type="range" min="0" max="1000" value="0" aria-label="Позиция воспроизведения"><span id="totalTime">0:00</span></div>
+        <div class="transport">
+          <button type="button" id="previousTrack" aria-label="Предыдущий трек" title="Предыдущий">⏮</button>
+          <button type="button" id="togglePlayback" class="transport-main" aria-label="Воспроизвести" title="Воспроизвести">▶</button>
+          <button type="button" id="nextTrack" aria-label="Следующий трек" title="Следующий">⏭</button>
+          <span class="transport-spacer"></span>
+          <span class="volume-icon">◖</span><input id="volumeLocal" type="range" min="0" max="1" step="0.01" value="1" aria-label="Громкость">
+        </div>
+      </div>
+    </section>
     <label class="library-drop" for="picker"><span class="library-drop-icon">＋</span><span><strong>Добавить аудиофайлы</strong><small>Выбери один или несколько файлов · MP3, WAV, FLAC, M4A и другие форматы браузера</small></span></label>
     <input type="file" id="picker" accept="audio/*,.flac" multiple>
     <div class="library-actions">
@@ -64,8 +127,7 @@ body{padding:clamp(16px,2.8vw,34px);background:radial-gradient(ellipse at 78% -1
       <input type="search" id="searchTracks" placeholder="Найти трек в библиотеке…" aria-label="Поиск по библиотеке">
     </div>
     <p id="libraryStatus" aria-live="polite">Файлы доступны только на этом устройстве.</p>
-    <p id="track">Ничего не выбрано</p>
-    <audio id="player" controls preload="metadata"></audio>
+    <audio id="player" preload="metadata"></audio>
     <ul id="list" aria-label="Треки библиотеки"></ul>
     <p class="local-hint">Прослушивание от 30 секунд засчитывается в статистику и выращивает дерево в твоём музыкальном лесу. Для восстановления файлов используется локальное хранилище браузера.</p>
   </div>
@@ -1036,11 +1098,11 @@ body{padding:clamp(16px,2.8vw,34px);background:radial-gradient(ellipse at 78% -1
       if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
       currentObjectUrl = URL.createObjectURL(files[index]);
       player.src = currentObjectUrl;
-      track.textContent = files[index].name;
       currentName = files[index].name;
       playStart = new Date();
       currentScrobbleSent = false;
-      player.play().catch(error => { document.getElementById('libraryStatus').textContent = 'Не удалось воспроизвести файл: ' + error.message; });
+      setupVisualizer().then(() => player.play()).catch(error => { document.getElementById('libraryStatus').textContent = 'Не удалось воспроизвести файл: ' + error.message; });
+      updatePlayerDisplay();
       updateTree(currentName);
       render();
       window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: files[index].name, artist: 'Локальный файл', state: 'playing' }, location.origin);
@@ -1070,6 +1132,80 @@ body{padding:clamp(16px,2.8vw,34px);background:radial-gradient(ellipse at 78% -1
       document.getElementById('libraryStatus').textContent = 'Плейлист перемешан · ' + files.length + ' треков в очереди.';
     }
 
+    let audioContext = null;
+    let analyser = null;
+    let audioSource = null;
+    let visualizerFrame = 0;
+    let visualizerData = null;
+    function formatTime(seconds) {
+      if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+      const value = Math.floor(seconds);
+      return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
+    }
+    function updatePlayerDisplay() {
+      const title = current >= 0 && files[current] ? files[current].name.replace(/\\.[^.]+$/, '') : 'Выбери свой первый трек';
+      document.getElementById('nowPlayingTitle').textContent = title;
+      document.getElementById('nowPlayingArtist').textContent = current >= 0 ? 'Локальный файл · твоя коллекция' : 'Твоя локальная коллекция';
+      document.getElementById('togglePlayback').textContent = player.paused ? '▶' : 'Ⅱ';
+      document.getElementById('togglePlayback').setAttribute('aria-label', player.paused ? 'Воспроизвести' : 'Пауза');
+      document.getElementById('currentTime').textContent = formatTime(player.currentTime);
+      document.getElementById('totalTime').textContent = formatTime(player.duration);
+      document.getElementById('seekLocal').value = player.duration ? Math.round(player.currentTime / player.duration * 1000) : 0;
+    }
+    async function setupVisualizer() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return false;
+      try {
+        if (!audioContext) {
+          audioContext = new AudioContextClass();
+          analyser = audioContext.createAnalyser();
+          analyser.fftSize = 128;
+          analyser.smoothingTimeConstant = 0.82;
+          audioSource = audioContext.createMediaElementSource(player);
+          audioSource.connect(analyser);
+          analyser.connect(audioContext.destination);
+          visualizerData = new Uint8Array(analyser.frequencyBinCount);
+        }
+        if (audioContext.state === 'suspended') await audioContext.resume();
+        return true;
+      } catch (error) {
+        document.getElementById('libraryStatus').textContent = 'Визуализатор недоступен в этом браузере, но плеер работает.';
+        return false;
+      }
+    }
+    function drawVisualizer() {
+      const canvas = document.getElementById('audioVisualizer');
+      const ctx = canvas.getContext('2d');
+      const width = canvas.clientWidth || 600;
+      const height = canvas.clientHeight || 78;
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+        canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
+      }
+      ctx.setTransform(ratio,0,0,ratio,0,0);
+      ctx.clearRect(0,0,width,height);
+      if (analyser && !player.paused) {
+        analyser.getByteFrequencyData(visualizerData);
+        const count = 44, gap = 4, barWidth = Math.max(2,(width-gap*(count-1))/count);
+        for (let i=0;i<count;i++) {
+          const bin = Math.floor(i/count*visualizerData.length);
+          const value = visualizerData[bin]/255;
+          const barHeight = Math.max(3,value*(height-8));
+          const x = i*(barWidth+gap), y = (height-barHeight)/2;
+          const gradient = ctx.createLinearGradient(0,y,0,y+barHeight);
+          gradient.addColorStop(0,'#d9a7ff'); gradient.addColorStop(1,'#9be2c9');
+          ctx.fillStyle=gradient;
+          ctx.beginPath(); ctx.roundRect(x,y,barWidth,barHeight,barWidth/2); ctx.fill();
+        }
+      } else {
+        const mid=height/2;
+        ctx.strokeStyle='#b49acb88';ctx.lineWidth=2;ctx.beginPath();
+        for(let x=0;x<width;x+=4){const y=mid+Math.sin(x*.025)*3+Math.sin(x*.009)*2;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
+        ctx.stroke();
+      }
+      visualizerFrame=requestAnimationFrame(drawVisualizer);
+    }
+    function ensureVisualizer() { if (!visualizerFrame) drawVisualizer(); }
     function render() {
       list.innerHTML = '';
       const query = String(document.getElementById('searchTracks')?.value || '').trim().toLocaleLowerCase();
@@ -1127,7 +1263,23 @@ body{padding:clamp(16px,2.8vw,34px);background:radial-gradient(ellipse at 78% -1
     });
     document.getElementById('searchTracks').addEventListener('input', render);
     restoreLocalFiles();
+    document.getElementById('togglePlayback').addEventListener('click', async () => {
+      if (current < 0 && files.length) { play(0); return; }
+      if (player.paused) { await setupVisualizer(); player.play().catch(() => {}); }
+      else player.pause();
+    });
+    document.getElementById('previousTrack').addEventListener('click', playPreviousLocal);
+    document.getElementById('nextTrack').addEventListener('click', playNextLocal);
+    document.getElementById('seekLocal').addEventListener('input', event => {
+      if (Number.isFinite(player.duration)) player.currentTime = Number(event.target.value)/1000*player.duration;
+    });
+    document.getElementById('volumeLocal').addEventListener('input', event => { player.volume = Number(event.target.value); });
+    ensureVisualizer();
 
+    player.addEventListener('loadedmetadata', updatePlayerDisplay);
+    player.addEventListener('timeupdate', updatePlayerDisplay);
+    player.addEventListener('play', updatePlayerDisplay);
+    player.addEventListener('pause', updatePlayerDisplay);
     player.addEventListener('play', () => {
       if (current >= 0 && files[current]) window.parent.postMessage({ type: 'duosound:state', source: 'local', state: 'playing' }, location.origin);
     });
