@@ -668,18 +668,58 @@ controls.autoRotateSpeed = 0.6;
 controls.listenToKeyEvents(window);     // стрелки двигают лес
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xb9cbf5, 0x1b3a35, 0.6));   // мягкий общий свет, теперь слабее, чтобы тени были видны
-const sun = new THREE.DirectionalLight(0xffc98f, 1.55);          // тёплое низкое солнце, как на закате
-sun.position.set(-40, 28, 25);
+const hemi = new THREE.HemisphereLight(0xb9cbf5, 0x1b3a35, 0.6);   // мягкий общий свет, слабее, чтобы тени были видны
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffc98f, 1.55);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.06;
 scene.add(sun);
+
+// солнце следует за временем на устройстве: восход на востоке (в 6:00), закат на западе (в 19:00), ночью холодный лунный свет.
+// чтобы посмотреть другое время, открой forest3d.html?hour=18 (число от 0 до 24)
+let sunDist = 100;   // расстояние до солнца; растёт вместе с лесом
+const SUN_NOON = new THREE.Color(0xfff1da), SUN_LOW = new THREE.Color(0xff9a58), SUN_NIGHT = new THREE.Color(0x9fb8f0);
+function applySun() {
+  const q = new URLSearchParams(location.search).get('hour'), now = new Date();
+  const h = q !== null && q !== '' && !isNaN(Number(q)) ? Number(q) : now.getHours() + now.getMinutes() / 60;
+  const t = (h - 6) / 13, day = t >= 0 && t <= 1, s = day ? Math.sin(t * Math.PI) : 0;
+  let dir;
+  if (day) {
+    dir = new THREE.Vector3(Math.cos(t * Math.PI), 0.22 + 0.7 * s, 0.45);   // с востока на запад, в полдень выше всего
+    sun.color.copy(SUN_LOW).lerp(SUN_NOON, Math.min(1, s * 1.6));            // у горизонта оранжевое, днём почти белое
+    sun.intensity = 0.9 + 0.8 * s;
+    hemi.intensity = 0.5 + 0.25 * s;
+  } else {
+    dir = new THREE.Vector3(-0.6, 0.6, 0.4);                                 // ночью тени от «луны»
+    sun.color.copy(SUN_NIGHT); sun.intensity = 0.4; hemi.intensity = 0.5;
+  }
+  sun.position.copy(dir.normalize().multiplyScalar(sunDist));
+}
+applySun();
+setInterval(applySun, 60000);
 const moonLight = new THREE.DirectionalLight(0x9eb9ed, 0.48);
 moonLight.position.copy(moon.position);
 scene.add(moonLight);
-const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshStandardMaterial({ color: 0x24443b, roughness: 1 }));
+// пол: нарисованная заранее картинка. В центре светлый мох, к краям темнее, поверх редкие пятна травы и теней
+const groundTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 1024;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(512, 512, 0, 512, 512, 512);
+  grad.addColorStop(0, '#3f7259'); grad.addColorStop(0.35, '#305d4a'); grad.addColorStop(0.7, '#23463c'); grad.addColorStop(1, '#16282f');
+  g.fillStyle = grad; g.fillRect(0, 0, 1024, 1024);
+  let sd = 12345; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;   // одни и те же пятна при каждом запуске
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * 1024, y = rnd() * 1024, rad = 14 + rnd() * 46;
+    if (Math.hypot(x - 512, y - 512) > 500) continue;
+    g.fillStyle = rnd() < 0.5 ? 'rgba(125,195,145,0.07)' : 'rgba(8,28,28,0.10)';
+    g.beginPath(); g.ellipse(x, y, rad, rad * (0.5 + rnd() * 0.5), rnd() * 3, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+})();
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
 ground.receiveShadow = true;
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
@@ -839,7 +879,7 @@ function layout() {
   ground.scale.set(k, k, 1);
   // область теней растёт вместе с лесом, солнце остаётся сбоку и невысоко над горизонтом
   const S = R + 25;
-  sun.position.set(-0.8 * S * 1.5, 0.55 * S * 1.5, 0.5 * S * 1.5);
+  sunDist = S * 1.6; applySun();
   Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: S * 5 });
   sun.shadow.camera.updateProjectionMatrix();
   scene.fog.near = 80 * k; scene.fog.far = 220 * k;
