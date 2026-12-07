@@ -346,6 +346,7 @@
           ? 'Основа подборки: ' + data.seed.track + (data.seed.artist ? ' · ' + data.seed.artist : '')
           : '';
         if (!items.length) {
+          jamPlaylistItems = [];
           grid.innerHTML = '<div class="empty">' + escapeHtml(data.message || 'Подходящих музыкальных видео пока нет. Добавь музыкальные каналы в подписки или послушай ещё несколько треков.') + '</div>';
           return;
         }
