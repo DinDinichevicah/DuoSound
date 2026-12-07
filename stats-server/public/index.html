@@ -161,6 +161,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
   <button id="resetKey" style="padding:8px 12px">Сменить ключ статистики</button>
   <pre id="log" style="font-size:0.8em;white-space:pre-wrap;background:#2a1f18;padding:8px;min-height:40px"></pre>
 
+  <script src="https://cdn.jsdelivr.net/npm/jsmediatags@3.9.7/dist/jsmediatags.min.js"></script>
   <script>
     const STATS_URL = ''; // same-origin API; the signed-in DuoSound session is used automatically
     const sectionMode = new URLSearchParams(location.search).get('section');
@@ -247,6 +248,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
         db.close();
         records.sort((a,b) => Number(a.addedAt||0)-Number(b.addedAt||0));
         files = records.map(record => record.file).filter(file => file instanceof Blob);
+        await Promise.all(files.map(readLocalMetadata));
         render();
         if (files.length) document.getElementById('libraryStatus').textContent = 'Восстановлено из этого браузера · файлы не отправляются на сервер.';
       } catch (error) {
@@ -268,13 +270,34 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       player.load();
       if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
       currentObjectUrl = null;
-      files = []; current = -1; currentName = null; playOrder = []; orderPosition = -1;
+      files = []; current = -1; currentName = null; playOrder = []; orderPosition = -1; localMetadata.clear();
       updatePlayerDisplay();
       document.getElementById('libraryStatus').textContent = 'Библиотека очищена на этом устройстве.';
       render();
     }
     let playStart = null;
     let currentScrobbleSent = false;
+    const localMetadata = new Map();
+    function fallbackMetadata(file) {
+      const base = file.name.replace(/\\.[^.]+$/, '').trim();
+      const match = base.match(/^(.+?)\\s+[-–—]\\s+(.+)$/);
+      return { title: match ? match[2].trim() : base, artist: match ? match[1].trim() : '', album: '', picture: null };
+    }
+    function readLocalMetadata(file) {
+      const fallback = fallbackMetadata(file);
+      return new Promise(resolve => {
+        if (!window.jsmediatags || typeof window.jsmediatags.read !== 'function') { localMetadata.set(localFileId(file), fallback); resolve(fallback); return; }
+        window.jsmediatags.read(file, {
+          onSuccess: result => {
+            const tags = result.tags || {};
+            const meta = { title: String(tags.title || fallback.title || file.name), artist: String(tags.artist || tags.albumArtist || fallback.artist || ''), album: String(tags.album || ''), picture: tags.picture || null };
+            localMetadata.set(localFileId(file), meta); resolve(meta);
+          },
+          onError: () => { localMetadata.set(localFileId(file), fallback); resolve(fallback); }
+        });
+      });
+    }
+    function metadataFor(file) { return localMetadata.get(localFileId(file)) || fallbackMetadata(file); }
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
     // ----- связь с 3D-лесом (iframe) -----
@@ -1069,7 +1092,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       queueStatsWrite('/plays', {
         event_id: eventId,
         track: name,
-        artist: 'Неизвестно',
+        artist: current >= 0 && files[current] ? (metadataFor(files[current]).artist || 'Не указан') : 'Не указан',
         started_at: startedAt.toISOString(),
         seconds_played: seconds,
         finished: Boolean(finished)
@@ -1105,7 +1128,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       updatePlayerDisplay();
       updateTree(currentName);
       render();
-      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: files[index].name, artist: 'Локальный файл', state: 'playing' }, location.origin);
+      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: metadataFor(files[index]).title, artist: metadataFor(files[index]).artist || 'Не указан', state: 'playing' }, location.origin);
     }
     function playNextLocal() {
       if (orderPosition + 1 < playOrder.length) {
@@ -1143,9 +1166,9 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
     }
     function updatePlayerDisplay() {
-      const title = current >= 0 && files[current] ? files[current].name.replace(/\\.[^.]+$/, '') : 'Выбери свой первый трек';
-      document.getElementById('nowPlayingTitle').textContent = title;
-      document.getElementById('nowPlayingArtist').textContent = current >= 0 ? 'Локальный файл · твоя коллекция' : 'Твоя локальная коллекция';
+      const meta = current >= 0 && files[current] ? metadataFor(files[current]) : null;
+      document.getElementById('nowPlayingTitle').textContent = meta ? meta.title : 'Выбери свой первый трек';
+      document.getElementById('nowPlayingArtist').textContent = meta ? (meta.artist || 'Исполнитель не указан в тегах') + (meta.album ? ' · ' + meta.album : '') : 'Твоя локальная коллекция';
       document.getElementById('togglePlayback').textContent = player.paused ? '▶' : 'Ⅱ';
       document.getElementById('togglePlayback').setAttribute('aria-label', player.paused ? 'Воспроизвести' : 'Пауза');
       document.getElementById('currentTime').textContent = formatTime(player.currentTime);
@@ -1209,16 +1232,17 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
     function render() {
       list.innerHTML = '';
       const query = String(document.getElementById('searchTracks')?.value || '').trim().toLocaleLowerCase();
-      const visible = files.map((file, i) => ({ file, i })).filter(({file}) => !query || file.name.toLocaleLowerCase().includes(query));
+      const visible = files.map((file, i) => ({ file, i })).filter(({file}) => { const m=metadataFor(file); return !query || [file.name,m.title,m.artist,m.album].join(' ').toLocaleLowerCase().includes(query); });
       visible.forEach(({file, i}) => {
         const li = document.createElement('li');
         if (i === current) li.classList.add('active');
         const name = document.createElement('span');
         name.className = 'track-name';
-        name.textContent = file.name;
+        const meta = metadataFor(file);
+        name.textContent = meta.title || file.name;
         const detail = document.createElement('small');
         detail.className = 'track-detail';
-        detail.textContent = file.size ? (file.size / 1048576).toFixed(1) + ' МБ' : '';
+        detail.textContent = [meta.artist || 'Исполнитель не указан', file.size ? (file.size / 1048576).toFixed(1) + ' МБ' : ''].filter(Boolean).join(' · ');
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'play-btn';
@@ -1243,6 +1267,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       const known = new Set(files.map(localFileId));
       const added = selected.filter(file => !known.has(localFileId(file)));
       files.push(...added);
+      await Promise.all(added.map(readLocalMetadata));
       registerTracks(added.map(file => file.name));
       try {
         await saveLocalFiles(added);
