@@ -1110,7 +1110,7 @@ addEventListener('resize', () => {
 function applyForestQuality() {
   renderer.shadowMap.enabled = shadowsEnabled;
   scene.traverse((object) => {
-    if (object.isPoints || object.isInstancedMesh) object.visible = detailsEnabled;
+    if (object.isPoints || object.isInstancedMesh) {\n      if (object.userData.duoQualityWasVisible === undefined) object.userData.duoQualityWasVisible = object.visible;\n      object.visible = detailsEnabled && object.userData.duoQualityWasVisible;\n    }
   });
   const shadowsButton = $('shadowsBtn');
   const detailsButton = $('detailsBtn');
