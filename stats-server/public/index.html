@@ -93,6 +93,11 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
 @media(max-width:720px){.now-playing{grid-template-columns:110px minmax(0,1fr);gap:16px;padding:14px}.cover-art{border-radius:12px}.cover-glyph{font-size:56px}.cover-art small{font-size:7px;left:8px;bottom:8px}.now-playing-label{font-size:9px}#nowPlayingTitle{font-size:20px}.transport{gap:8px}.transport button{width:34px;height:34px}.transport .transport-main{width:42px;height:42px}#volumeLocal{width:62px}}
 @media(max-width:480px){.now-playing{grid-template-columns:1fr}.cover-art{width:132px;margin:0 auto}.now-playing-main{width:100%}}
 
+/* Compact mobile library + cover artwork */
+.cover-art{background-size:cover;background-position:center;background-repeat:no-repeat}
+.cover-art.has-artwork:before,.cover-art.has-artwork:after,.cover-art.has-artwork .cover-orbit{opacity:.16}
+@media(max-width:720px){body{padding:7px}#localPlayerSection{min-height:0;padding:12px;border-radius:13px;margin-bottom:12px}.library-head{margin-bottom:13px;padding-bottom:12px}.library-head h2{font-size:23px;letter-spacing:-.7px}.library-head p{font-size:12px;line-height:1.4}.library-count{padding:5px 9px;font-size:11px}.now-playing{grid-template-columns:76px minmax(0,1fr);gap:10px;padding:10px;margin-bottom:12px;border-radius:13px}.cover-art{width:76px;margin:0;border-radius:10px}.cover-glyph{font-size:38px}.cover-art small{font-size:6px;left:5px;bottom:5px}.now-playing-label{font-size:8px;letter-spacing:1.2px}#nowPlayingTitle{font-size:16px;margin:5px 0 3px}#nowPlayingArtist{font-size:11px;margin-bottom:6px}#audioVisualizer{height:42px;margin:5px 0 2px}.seek-row{gap:6px;font-size:10px}.transport{gap:6px;margin-top:7px}.transport button{width:30px;height:30px;font-size:12px}.transport .transport-main{width:36px;height:36px;font-size:15px}#volumeLocal{width:48px}.library-drop{padding:10px;gap:9px}.library-drop-icon{width:34px;height:34px;font-size:19px}.library-drop strong{font-size:12px}.library-drop small{font-size:10px;line-height:1.35}.library-actions{gap:6px;margin:10px 0 6px}.library-actions button{padding:8px 9px;font-size:11px;border-radius:9px}#searchTracks{min-width:100%;padding:9px 10px;font-size:12px}#libraryStatus,.local-hint{font-size:10px;margin:6px 0}#list{max-height:42vh}#list li{padding:8px 9px;gap:8px;font-size:12px}#list li .play-btn{width:29px;height:29px}.forest-panel{margin-bottom:10px}#forest3d{height:48vh;min-height:280px}}
+@media(max-width:380px){.now-playing{grid-template-columns:64px minmax(0,1fr);gap:8px}.cover-art{width:64px}#volumeLocal{width:38px}.transport{gap:4px}}
 </style>
 </head>
 <body>
@@ -271,6 +276,8 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
       currentObjectUrl = null;
       files = []; current = -1; currentName = null; playOrder = []; orderPosition = -1; localMetadata.clear();
+      for (const url of localArtworkUrls.values()) URL.revokeObjectURL(url);
+      localArtworkUrls.clear();
       updatePlayerDisplay();
       document.getElementById('libraryStatus').textContent = 'Библиотека очищена на этом устройстве.';
       render();
@@ -298,6 +305,21 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       });
     }
     function metadataFor(file) { return localMetadata.get(localFileId(file)) || fallbackMetadata(file); }
+    const localArtworkUrls = new Map();
+    function artworkFor(file) {
+      if (!file) return '';
+      const key = localFileId(file);
+      if (localArtworkUrls.has(key)) return localArtworkUrls.get(key);
+      const picture = metadataFor(file).picture;
+      if (!picture || !Array.isArray(picture.data) || !picture.data.length) return '';
+      try {
+        const bytes = new Uint8Array(picture.data);
+        const mime = /^image\\//i.test(String(picture.format || '')) ? picture.format : 'image/jpeg';
+        const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        localArtworkUrls.set(key, url);
+        return url;
+      } catch (_) { return ''; }
+    }
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
     // ----- связь с 3D-лесом (iframe) -----
@@ -1128,7 +1150,8 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       updatePlayerDisplay();
       updateTree(currentName);
       render();
-      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: metadataFor(files[index]).title, artist: metadataFor(files[index]).artist || 'Не указан', state: 'playing' }, location.origin);
+      const meta = metadataFor(files[index]);
+      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: meta.title || files[index].name, artist: meta.artist || 'Не указан', album: meta.album || '', artwork: artworkFor(files[index]), state: 'playing' }, location.origin);
       publishLocalQueue();
     }
     function publishLocalQueue() {
@@ -1180,6 +1203,12 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       const meta = current >= 0 && files[current] ? metadataFor(files[current]) : null;
       document.getElementById('nowPlayingTitle').textContent = meta ? meta.title : 'Выбери свой первый трек';
       document.getElementById('nowPlayingArtist').textContent = meta ? (meta.artist || 'Исполнитель не указан в тегах') + (meta.album ? ' · ' + meta.album : '') : 'Твоя локальная коллекция';
+      const cover = document.getElementById('coverArt');
+      const artwork = current >= 0 && files[current] ? artworkFor(files[current]) : '';
+      cover.style.backgroundImage = artwork ? 'url("' + artwork + '")' : '';
+      cover.classList.toggle('has-artwork', Boolean(artwork));
+      const glyph = cover.querySelector('.cover-glyph');
+      if (glyph) glyph.style.opacity = artwork ? '0' : '1';
       document.getElementById('togglePlayback').textContent = player.paused ? '▶' : 'Ⅱ';
       document.getElementById('togglePlayback').setAttribute('aria-label', player.paused ? 'Воспроизвести' : 'Пауза');
       document.getElementById('currentTime').textContent = formatTime(player.currentTime);
@@ -1237,9 +1266,19 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
         for(let x=0;x<width;x+=4){const y=mid+Math.sin(x*.025)*3+Math.sin(x*.009)*2;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
         ctx.stroke();
       }
-      visualizerFrame=requestAnimationFrame(drawVisualizer);
+      if (!player.paused && !document.hidden) visualizerFrame=requestAnimationFrame(drawVisualizer);
+      else visualizerFrame=0;
     }
-    function ensureVisualizer() { if (!visualizerFrame) drawVisualizer(); }
+    function ensureVisualizer() { if (!visualizerFrame && !player.paused && !document.hidden) drawVisualizer(); }
+    function stopVisualizer() {
+      if (visualizerFrame) cancelAnimationFrame(visualizerFrame);
+      visualizerFrame=0;
+      drawVisualizer();
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { if (visualizerFrame) cancelAnimationFrame(visualizerFrame); visualizerFrame=0; }
+      else if (!player.paused) ensureVisualizer();
+    });
     function render() {
       list.innerHTML = '';
       const query = String(document.getElementById('searchTracks')?.value || '').trim().toLocaleLowerCase();
@@ -1319,12 +1358,14 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       if (Number.isFinite(player.duration)) player.currentTime = Number(event.target.value)/1000*player.duration;
     });
     document.getElementById('volumeLocal').addEventListener('input', event => { player.volume = Number(event.target.value); });
-    ensureVisualizer();
+    drawVisualizer();
 
     player.addEventListener('loadedmetadata', updatePlayerDisplay);
     player.addEventListener('timeupdate', updatePlayerDisplay);
     player.addEventListener('play', updatePlayerDisplay);
+    player.addEventListener('play', ensureVisualizer);
     player.addEventListener('pause', updatePlayerDisplay);
+    player.addEventListener('pause', stopVisualizer);
     player.addEventListener('play', () => {
       if (current >= 0 && files[current]) window.parent.postMessage({ type: 'duosound:state', source: 'local', state: 'playing' }, location.origin);
     });
