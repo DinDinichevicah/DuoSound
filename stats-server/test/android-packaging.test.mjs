@@ -62,3 +62,10 @@ test('permanent signing key is stored encrypted only and its fingerprint is publ
   assert.match(read('stats-server/server.js'), /ANDROID_RELEASE_SHA256 = '([0-9A-F]{2}:){31}[0-9A-F]{2}'/);
   assert.match(read('.github/workflows/android-twa.yml'), /ANDROID_KEYSTORE_PASSWORD/);
 });
+
+test('APK is published to Releases only when signed with the permanent key', () => {
+  const wf = read('.github/workflows/android-twa.yml');
+  assert.match(wf, /contents: write/);
+  assert.match(wf, /if: steps\.key\.outputs\.mode == 'release'[\s\S]*gh release create/);
+  assert.ok(wf.includes('DuoSound.apk'), 'asset name must stay stable for the permanent download link');
+});

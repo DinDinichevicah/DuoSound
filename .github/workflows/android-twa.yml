@@ -13,7 +13,7 @@ on:
       - 'icons/**'
 
 permissions:
-  contents: read
+  contents: write   # нужно, чтобы выкладывать APK на страницу Releases
 
 concurrency:
   group: android-twa
@@ -137,3 +137,16 @@ jobs:
             android/app-release-bundle.aab
           if-no-files-found: error
           retention-days: 30
+
+      # Выкладываем APK на страницу Releases только если он подписан постоянным ключом (тестовые сборки не публикуем).
+      # Постоянная ссылка на последнюю версию: https://github.com/<владелец>/<репозиторий>/releases/latest/download/DuoSound.apk
+      - name: Publish release
+        if: steps.key.outputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app-release-signed.apk DuoSound.apk
+          gh release create "android-build-${{ github.run_number }}" DuoSound.apk \
+            --repo "$GITHUB_REPOSITORY" --latest \
+            --title "DuoSound для Android, сборка ${{ github.run_number }}" \
+            --notes "Подписано постоянным ключом. Скачай DuoSound.apk и установи на телефон поверх предыдущей версии."
