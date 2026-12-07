@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101116">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icons/duosound.svg">
   <title>DuoSound — музыка без границ</title>
   <style>
     :root{color-scheme:dark;--bg:#101116;--panel:#191b23;--panel2:#222530;--line:#303341;--text:#f4f3f8;--muted:#a3a6b5;--accent:#d9a7ff;--accent2:#a9e7d4}
@@ -355,6 +357,15 @@
         if(data.type==='duosound:tree-select'){openTreeCard(data.name,data.plays,Boolean(data.remote));}
       });
     })();
+  
+    // Progressive Web App foundation used by the Android Trusted Web Activity.
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error) => {
+          console.warn('DuoSound service worker registration failed:', error);
+        });
+      }, { once: true });
+    }
   </script>
 </body>
 </html>
