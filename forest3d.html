@@ -566,8 +566,9 @@ scene.background = new THREE.Color(0x111629);
 scene.fog = new THREE.Fog(0x17243a, 80, 220);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1500);
 camera.position.set(0, 30, 60);
-const renderer = new THREE.WebGLRenderer({ antialias: !lowMemoryDevice, powerPreference: 'low-power' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, lowMemoryDevice ? 1 : 1.5));
+const compactRender = matchMedia('(max-width: 760px)').matches;
+const renderer = new THREE.WebGLRenderer({ antialias: !lowMemoryDevice && !compactRender, powerPreference: 'low-power' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, compactRender ? 1.25 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = shadowsEnabled;
 renderer.shadowMap.type = THREE.BasicShadowMap;
@@ -663,7 +664,7 @@ try {
     import('three/addons/postprocessing/OutputPass.js'),
   ]);
   composer = new EffectComposer(renderer);
-  composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  composer.setPixelRatio(Math.min(devicePixelRatio, compactRender ? 1.25 : 1.75));
   composer.setSize(innerWidth, innerHeight);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 1.0));
@@ -688,7 +689,7 @@ const hemi = new THREE.HemisphereLight(0xb9cbf5, 0x1b3a35, 0.6);   // мягки
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffc98f, 1.55);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(compactRender ? 1024 : 2048, compactRender ? 1024 : 2048);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.06;
 scene.add(sun);
@@ -1088,7 +1089,7 @@ function setForestActive(active) {
 function loop(now) {
   forestFrame = 0;
   if (!forestVisible || document.hidden) return;
-  if (now - lastForestRender >= 33) {
+  if (now - lastForestRender >= (compactRender ? 42 : 33)) {
     const dt = Math.min(0.1, clock.getDelta());
     moveCamera(dt);
     stepFly(now);
