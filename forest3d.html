@@ -27,10 +27,10 @@
   body.embed #ui, body.embed #help { display: none !important; }
   body.embed #bar .row:nth-child(2){display:none!important}
   body.embed #bar{left:50%;right:auto;bottom:14px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 20px);padding:7px 10px;border:1px solid #554366;border-radius:16px;background:rgba(18,16,25,.82);backdrop-filter:blur(16px);box-shadow:0 12px 40px #0007}
-  body.embed #bar .row{justify-content:center;gap:5px}
+  body.embed #bar .row{justify-content:center;gap:5px}\n  #qualityControls{position:fixed;top:12px;right:12px;z-index:6;display:flex;gap:6px}\n  #qualityControls button{background:rgba(25,22,34,.88);color:#f4eaff;border:1px solid #625071;border-radius:10px;padding:7px 10px;font-size:12px;backdrop-filter:blur(12px)}
   body.embed #bar button{background:#282333;color:#f4eaff;border:1px solid #50415f;padding:8px 10px;border-radius:10px;font-size:12px}
   body.embed #bar #rotBtn{display:none}
-  @media(max-width:560px){body.embed #bar{width:calc(100vw - 20px)}body.embed #bar button{flex:1;padding:8px 4px;font-size:11px}}
+  @media(max-width:560px){body.embed #bar{width:calc(100vw - 20px);padding:5px 6px;bottom:8px}body.embed #bar button{flex:1;min-width:0;padding:7px 3px;font-size:10px}body.embed #bar .row{gap:4px}#qualityControls{top:8px;right:8px}#qualityControls button{padding:6px 8px;font-size:11px}body.embed #legend,body.embed #legend.min{bottom:105px;left:8px;max-width:175px;padding:8px 10px;font-size:11px}}
 </style>
 <script type="importmap">
 { "imports": {
@@ -548,7 +548,10 @@ function makePoints(n, R, cy, color, size, r, kind) {
 }
 
 // ================= ЛЕС =================
-const lowMemoryDevice = (navigator.deviceMemory && navigator.deviceMemory <= 4) || matchMedia('(max-width: 700px)').matches;
+// Графика по умолчанию остаётся полной: пользователь сам выбирает, что отключить.
+const lowMemoryDevice = false;
+let shadowsEnabled = localStorage.getItem('duoForestShadows') !== 'off';
+let detailsEnabled = localStorage.getItem('duoForestDetails') !== 'off';
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x111629);
 scene.fog = new THREE.Fog(0x17243a, 80, 220);
@@ -557,7 +560,7 @@ camera.position.set(0, 30, 60);
 const renderer = new THREE.WebGLRenderer({ antialias: !lowMemoryDevice, powerPreference: 'low-power' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, lowMemoryDevice ? 1 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = !lowMemoryDevice;
+renderer.shadowMap.enabled = shadowsEnabled;
 renderer.shadowMap.type = THREE.BasicShadowMap;
 document.body.appendChild(renderer.domElement);
 
@@ -643,7 +646,7 @@ scene.add(moonHalo);
 // свечение: яркие места (светящиеся листья и частицы) растекаются светом; если эффект не загрузился, лес рисуется как обычно
 let composer = null;
 try {
-  if (lowMemoryDevice) throw new Error('Bloom disabled on low-memory devices');
+  // Полное качество по умолчанию; упрощение включается только по желанию пользователя.
   const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'),
     import('three/addons/postprocessing/RenderPass.js'),
@@ -1081,7 +1084,7 @@ function loop(now) {
     moveCamera(dt);
     stepFly(now);
     controls.update();
-    if (!lowMemoryDevice || frameN % 3 === 0) animatePoints(clock.elapsedTime);
+    animatePoints(clock.elapsedTime);
     animateAtmosphere(clock.elapsedTime);
     if (frameN++ % 20 === 0) updateLOD();
     if (composer) composer.render(); else renderer.render(scene, camera);
@@ -1103,6 +1106,36 @@ addEventListener('resize', () => {
 });
 
 // ================= ИНТЕРФЕЙС =================
+
+function applyForestQuality() {
+  renderer.shadowMap.enabled = shadowsEnabled;
+  scene.traverse((object) => {
+    if (object.isPoints || object.isInstancedMesh) object.visible = detailsEnabled;
+  });
+  const shadowsButton = $('shadowsBtn');
+  const detailsButton = $('detailsBtn');
+  if (shadowsButton) {
+    shadowsButton.textContent = shadowsEnabled ? 'Тени: вкл' : 'Убрать тени';
+    shadowsButton.setAttribute('aria-pressed', String(shadowsEnabled));
+  }
+  if (detailsButton) {
+    detailsButton.textContent = detailsEnabled ? 'Детали: вкл' : 'Убрать детали';
+    detailsButton.setAttribute('aria-pressed', String(detailsEnabled));
+  }
+}
+$('shadowsBtn').addEventListener('click', () => {
+  shadowsEnabled = !shadowsEnabled;
+  localStorage.setItem('duoForestShadows', shadowsEnabled ? 'on' : 'off');
+  applyForestQuality();
+});
+$('detailsBtn').addEventListener('click', () => {
+  detailsEnabled = !detailsEnabled;
+  localStorage.setItem('duoForestDetails', detailsEnabled ? 'on' : 'off');
+  applyForestQuality();
+});
+applyForestQuality();
+
+
 const $ = id => document.getElementById(id);
 $('add').onclick = () => {
   const name = $('name').value.trim();
