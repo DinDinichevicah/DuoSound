@@ -1336,11 +1336,16 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
     window.addEventListener('message', (event) => {
       if (event.origin !== location.origin || !event.data) return;
       if (event.data.type === 'duosound:pause' && event.data.source !== 'local') player.pause();
+      if (event.data.type === 'duosound:play-track' && typeof event.data.id === 'string') {
+        const index = files.findIndex(file => localFileId(file) === event.data.id);
+        if (index >= 0) play(index);
+      }
       if (event.data.type === 'duosound:command') {
         const action = event.data.action;
         if (action === 'toggle') { if (player.paused) player.play().catch(() => {}); else player.pause(); }
         if (action === 'pause') player.pause();
         if (action === 'play') player.play().catch(() => {});
+        if (action === 'shuffle') shuffleLocal();
         if (action === 'next') playNextLocal();
         if (action === 'previous') playPreviousLocal();
         if (typeof action === 'string' && action.startsWith('seek:')) { const seconds=Number(action.slice(5)); if(Number.isFinite(seconds)) player.currentTime=Math.max(0,Math.min(seconds,player.duration||seconds)); }
