@@ -91,6 +91,40 @@ jobs:
         working-directory: android   # generate и build должны запускаться из одной папки: там хранится контрольная метка настроек
         run: bubblewrap update --manifest=./twa-manifest.json --skipVersionUpgrade
 
+      # Bubblewrap добавляет устаревший JCenter, который перенаправляет запросы
+      # на repo1.maven.org и сейчас получает HTTP 429. Переключаем его на
+      # актуальный Maven Central endpoint до запуска Gradle.
+      - name: Fix generated Maven repositories
+        working-directory: android
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          roots = [Path('.')]
+          changed = []
+          for root in roots:
+              for path in root.rglob('*'):
+                  if path.is_file() and path.suffix in {'.gradle', '.kts'}:
+                      try:
+                          old = path.read_text()
+                      except UnicodeDecodeError:
+                          continue
+                      new = old.replace('jcenter()', "maven { url 'https://repo.maven.apache.org/maven2' }")
+                      new = new.replace('https://jcenter.bintray.com', 'https://repo.maven.apache.org/maven2')
+                      new = new.replace('http://jcenter.bintray.com', 'https://repo.maven.apache.org/maven2')
+                      if new != old:
+                          path.write_text(new)
+                          changed.append(str(path))
+          print('Updated Gradle repository declarations:', changed or 'none found')
+          if not changed:
+              raise SystemExit('No JCenter declarations found in generated Gradle files')
+          PY
+          echo '--- Remaining JCenter references ---'
+          if grep -Rni 'jcenter\\|jcenter.bintray.com' . --include='*.gradle' --include='*.kts'; then
+            echo '::error::JCenter reference remains in generated Gradle files'
+            exit 1
+          fi
+
       # Ключ подписи. Постоянный ключ лежит в проекте ЗАШИФРОВАННЫМ (android/duosound-upload-key.keystore.enc) и открывается паролем
       # из секрета GitHub ANDROID_KEYSTORE_PASSWORD. Если секрета нет, создаём ВРЕМЕННЫЙ тестовый ключ: такой APK ставится на телефон,
       # но каждая сборка получается с новым ключом (обновлять поверх нельзя) и приложение открывается с панелью браузера.
