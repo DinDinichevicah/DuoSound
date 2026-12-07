@@ -452,7 +452,7 @@ app.put('/api/preferences', requireSession, async (req, res) => {
 
 
 const jamCache = new Map();
-const JAM_ALGORITHM_VERSION = 7;
+const JAM_ALGORITHM_VERSION = 8;
 app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
@@ -477,13 +477,14 @@ app.get('/api/jam', requireSession, async (req, res) => {
       `SELECT track, artist, youtube_video_id,
               COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
               COUNT(*) FILTER (WHERE finished)::int AS completions,
-              COUNT(*) FILTER (WHERE NOT finished)::int AS skips,
+              COUNT(*) FILTER (WHERE NOT finished AND seconds_played >= 8)::int AS skips,
               AVG(seconds_played)::int AS avg_seconds,
               MAX(started_at) AS last_played
        FROM plays
        WHERE google_id=$1 AND started_at >= now() - interval '180 days'
        GROUP BY track, artist, youtube_video_id
        HAVING COUNT(*) FILTER (WHERE seconds_played >= 30) > 0
+          OR COUNT(*) FILTER (WHERE NOT finished AND seconds_played >= 8) >= 2
        ORDER BY plays DESC, last_played DESC
        LIMIT 500`,
       [userId]
@@ -509,7 +510,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
         .test(String(value || ''));
     const musicSeeds = seeds.filter(row => {
       const raw = String(row.track || '');
-      return songTitle(raw).length > 1 && !isBlockedContent(raw);
+      return Number(row.plays || 0) > 0 && songTitle(raw).length > 1 && !isBlockedContent(raw);
     });
 
     if (!musicSeeds.length) {
