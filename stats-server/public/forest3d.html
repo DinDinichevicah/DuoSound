@@ -548,16 +548,17 @@ function makePoints(n, R, cy, color, size, r, kind) {
 }
 
 // ================= ЛЕС =================
+const lowMemoryDevice = (navigator.deviceMemory && navigator.deviceMemory <= 4) || matchMedia('(max-width: 700px)').matches;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x111629);
 scene.fog = new THREE.Fog(0x17243a, 80, 220);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1500);
 camera.position.set(0, 30, 60);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: !lowMemoryDevice, powerPreference: 'low-power' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, lowMemoryDevice ? 1 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;                 // тени от деревьев
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;  // мягкие края теней
+renderer.shadowMap.enabled = !lowMemoryDevice;
+renderer.shadowMap.type = THREE.BasicShadowMap;
 document.body.appendChild(renderer.domElement);
 
 // ================= СУМЕРЕЧНОЕ НЕБО =================
@@ -642,6 +643,7 @@ scene.add(moonHalo);
 // свечение: яркие места (светящиеся листья и частицы) растекаются светом; если эффект не загрузился, лес рисуется как обычно
 let composer = null;
 try {
+  if (lowMemoryDevice) throw new Error('Bloom disabled on low-memory devices');
   const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
     import('three/addons/postprocessing/EffectComposer.js'),
     import('three/addons/postprocessing/RenderPass.js'),
@@ -1079,7 +1081,7 @@ function loop(now) {
     moveCamera(dt);
     stepFly(now);
     controls.update();
-    animatePoints(clock.elapsedTime);
+    if (!lowMemoryDevice || frameN % 3 === 0) animatePoints(clock.elapsedTime);
     animateAtmosphere(clock.elapsedTime);
     if (frameN++ % 20 === 0) updateLOD();
     if (composer) composer.render(); else renderer.render(scene, camera);
