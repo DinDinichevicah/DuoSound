@@ -1284,7 +1284,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       const ctx = canvas.getContext('2d');
       const width = canvas.clientWidth || 600;
       const height = canvas.clientHeight || 78;
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
       if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
         canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
       }
@@ -1292,15 +1292,13 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       ctx.clearRect(0,0,width,height);
       if (analyser && !player.paused) {
         analyser.getByteFrequencyData(visualizerData);
-        const count = 44, gap = 4, barWidth = Math.max(2,(width-gap*(count-1))/count);
+        const count = 24, gap = 5, barWidth = Math.max(2,(width-gap*(count-1))/count);
         for (let i=0;i<count;i++) {
           const bin = Math.floor(i/count*visualizerData.length);
           const value = visualizerData[bin]/255;
           const barHeight = Math.max(3,value*(height-8));
           const x = i*(barWidth+gap), y = (height-barHeight)/2;
-          const gradient = ctx.createLinearGradient(0,y,0,y+barHeight);
-          gradient.addColorStop(0,'#d9a7ff'); gradient.addColorStop(1,'#9be2c9');
-          ctx.fillStyle=gradient;
+          ctx.fillStyle='#c9a7ed';
           ctx.beginPath(); ctx.roundRect(x,y,barWidth,barHeight,barWidth/2); ctx.fill();
         }
       } else {
