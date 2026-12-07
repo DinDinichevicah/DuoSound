@@ -70,6 +70,11 @@ jobs:
       # Без этого файла Bubblewrap задаёт вопросы "Установить JDK?" и в автоматической сборке падает.
       - name: Configure Bubblewrap without questions
         run: |
+          # Bubblewrap ищет sdkmanager по старому адресу tools/bin, а в новых SDK он лежит в cmdline-tools/latest/bin: делаем ссылку.
+          SDKM=$(readlink -f "$(command -v sdkmanager)")
+          sudo mkdir -p "$ANDROID_HOME/tools/bin"
+          sudo ln -sf "$SDKM" "$ANDROID_HOME/tools/bin/sdkmanager"
+          ls -la "$ANDROID_HOME" "$ANDROID_HOME/tools/bin"
           mkdir -p "$HOME/.bubblewrap"
           printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
           cat "$HOME/.bubblewrap/config.json"
