@@ -3,7 +3,11 @@ name: Forest visual QA
 on:
   pull_request:
     paths:
+      - 'app.html'
+      - 'youtube.html'
+      - 'index.html'
       - 'forest3d.html'
+      - 'music-core.js'
       - 'stats-server/**'
       - 'Dockerfile'
       - '.github/workflows/**'
