@@ -110,6 +110,48 @@ jobs:
             echo "::warning::Secret ANDROID_KEYSTORE_PASSWORD is not set: created a temporary TEST key."
           fi
 
+      # Bubblewrap ограничивает вывод дочернего Gradle-процесса стандартным буфером Node.js (1 MiB).
+      # Увеличиваем лимит только для вызова Gradle, не меняя поведение самого приложения.
+      - name: Increase Bubblewrap Gradle output buffer
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const root = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', '@bubblewrap');
+          function walk(dir) {
+            if (!fs.existsSync(dir)) return [];
+            return fs.readdirSync(dir, {withFileTypes:true}).flatMap(entry => {
+              const p = path.join(dir, entry.name);
+              return entry.isDirectory() ? walk(p) : (entry.isFile() && p.endsWith('.js') ? [p] : []);
+            });
+          }
+          let patched = false;
+          for (const file of walk(root)) {
+            let source = fs.readFileSync(file, 'utf8');
+            if (!source.includes('execFilePromise(cmd, args')) continue;
+            const updated = source.replace(/(execFilePromise\\(cmd,\\s*args,\\s*\\{[^}]*?shell:\\s*true)(\\s*\\}\\))/s,
+              '$1, maxBuffer: 64 * 1024 * 1024$2');
+            if (updated !== source) {
+              fs.writeFileSync(file, updated);
+              console.log('Patched Bubblewrap output buffer:', file);
+              patched = true;
+              break;
+            }
+          }
+          if (!patched) {
+            // Resolve the package from the globally installed CLI when npm changes its layout.
+            const candidates = ['/usr/lib/node_modules/@bubblewrap', '/usr/local/lib/node_modules/@bubblewrap'];
+            for (const candidate of candidates) for (const file of walk(candidate)) {
+              let source = fs.readFileSync(file, 'utf8');
+              if (!source.includes('execFilePromise(cmd, args')) continue;
+              const updated = source.replace(/(execFilePromise\\(cmd,\\s*args,\\s*\\{[^}]*?shell:\\s*true)(\\s*\\}\\))/s,
+                '$1, maxBuffer: 64 * 1024 * 1024$2');
+              if (updated !== source) { fs.writeFileSync(file, updated); console.log('Patched:', file); patched = true; break; }
+            }
+          }
+          if (!patched) throw new Error('Could not locate Bubblewrap Gradle execution helper to patch maxBuffer');
+          NODE
+
       - name: Build signed APK
         env:
           BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
