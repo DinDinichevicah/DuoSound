@@ -756,7 +756,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       candidate.musicReason = classification.reason;
       if (!seconds || seconds < 45 ||
           /#shorts|\bshorts\b|#шортс|\bшортс\b/i.test(candidate.title) ||
-          !classification.isMusic) {
+          (!classification.isMusic && feedback.get(id) !== 'song')) {
         candidates.delete(id);
       }
     }
