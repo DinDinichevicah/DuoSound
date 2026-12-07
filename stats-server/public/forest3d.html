@@ -51,7 +51,8 @@
   body.embed #bar #rotBtn{display:none}
   @media(max-width:560px){body.embed #bar{width:calc(100vw - 20px);padding:5px 6px;bottom:8px}body.embed #bar button{flex:1;min-width:0;padding:7px 3px;font-size:10px}body.embed #bar .row{gap:4px}#qualityControls{justify-content:center;margin-bottom:4px}#qualityControls button{flex:1;padding:5px 6px;font-size:10px}body.embed #legend,body.embed #legend.min{bottom:105px;left:8px;max-width:175px;padding:8px 10px;font-size:11px}}
   /* Final embedded view override: one fullscreen button, no manual controls. */
-  body.embed #ui,body.embed #legend,body.embed #help,body.embed #tip,body.embed #box,body.embed #qualityControls{display:none!important}
+  body.embed #ui,body.embed #legend,body.embed #help,body.embed #tip,body.embed #box{display:none!important}
+  body.embed #bar > *:not(#fsBtn){display:none!important}
   body.embed #bar{position:fixed;left:auto;right:12px;bottom:12px;top:auto;width:auto;padding:0;background:transparent;border:0;box-shadow:none;transform:none;z-index:20}
   body.embed #bar #fsBtn{display:block;min-width:132px;padding:10px 16px;border:1px solid #665477;border-radius:12px;background:rgba(30,25,42,.94);color:#f5eaff;font-size:13px}
   @media(max-width:560px){body.embed #bar{right:10px;bottom:10px}body.embed #bar #fsBtn{min-width:116px;padding:9px 12px;font-size:12px}}
@@ -85,7 +86,29 @@
   <b>F</b> — весь экран, <b>R</b> — весь лес, <b>T</b> — вид сверху, <b>Esc</b> — выйти из полного экрана.<br>
   Зажать дерево — растёт, короткий клик — карточка песни.
 </div>
-<div id="bar"><button id="fsBtn" type="button">На весь экран</button></div>
+<div id="bar">
+  <div id="qualityControls"><button id="shadowsBtn" type="button">Тени: вкл</button><button id="detailsBtn" type="button">Детали: вкл</button></div>
+  <div class="row">
+    <button id="fitBtn">Весь лес</button>
+    <button id="topBtn">Сверху</button>
+    <button id="bigBtn">К самому большому</button>
+    <button id="rotBtn">Автовращение: выкл</button>
+    <button id="zinBtn">+</button>
+    <button id="zoutBtn">−</button>
+    <button id="fsBtn">На весь экран</button>
+    <button id="helpBtn">?</button>
+  </div>
+  <div class="row">
+    <button id="selBtn">Выделять деревья: выкл</button>
+    <button id="boxBtn">Область: выкл</button>
+    <button data-r="10,50">10–50</button>
+    <button data-r="50,100">50–100</button>
+    <button data-r="100,300">100–300</button>
+    <button data-r="500,1000">500–1000</button>
+    <button id="clearSel">Снять выделение</button>
+    <label>Скорость роста: <select id="speed"><option value="10">10 в сек</option><option value="30">30 в сек</option><option value="100">100 в сек</option><option value="300">300 в сек</option><option value="1000">1000 в сек</option></select></label>
+  </div>
+</div>
 
 <script type="module">
 import * as THREE from 'three';
