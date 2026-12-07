@@ -227,7 +227,40 @@
       const toggleButton = document.getElementById('togglePlayback');
       let activeSource = null;
       let playbackState = 'paused';
-      let currentPosition=0,currentDuration=0,expandedQueue=[],viewedFriendForest=null;
+      let currentPosition=0,currentDuration=0,expandedQueue=[],viewedFriendForest=null,activeArtwork='';
+      function syncAndroidMediaSession(data = {}) {
+        if (!('mediaSession' in navigator) || !('MediaMetadata' in window)) return;
+        const id = String(data.id || '');
+        const artwork = data.artwork || (data.source === 'youtube' && /^[a-zA-Z0-9_-]{11}$/.test(id) ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : activeArtwork);
+        if (data.artwork) activeArtwork = data.artwork;
+        const artworkItems = artwork ? [
+          { src: artwork, sizes: '512x512', type: 'image/jpeg' },
+          ...(data.source === 'youtube' && id ? [{ src: 'https://i.ytimg.com/vi/' + id + '/maxresdefault.jpg', sizes: '1280x720', type: 'image/jpeg' }] : [])
+        ] : [];
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: data.title || titleNode.textContent || 'DuoSound',
+            artist: data.artist || subtitleNode.textContent || 'DuoSound',
+            album: data.album || 'DuoSound',
+            artwork: artworkItems
+          });
+          navigator.mediaSession.playbackState = playbackState === 'playing' ? 'playing' : 'paused';
+          if (currentDuration > 0 && Number.isFinite(currentDuration)) {
+            navigator.mediaSession.setPositionState?.({ duration: currentDuration, playbackRate: 1, position: Math.min(currentPosition, currentDuration) });
+          }
+        } catch (_) {}
+      }
+      if ('mediaSession' in navigator) {
+        const actions = {
+          play: () => { if (playbackState !== 'playing') command('toggle'); },
+          pause: () => { if (playbackState === 'playing') command('toggle'); },
+          stop: () => command('toggle'),
+          nexttrack: () => command('next'),
+          previoustrack: () => command('previous'),
+          seekto: details => { if (Number.isFinite(details.seekTime)) sendTo(activeSource, { type: 'duosound:command', action: 'seek:' + details.seekTime }); }
+        };
+        Object.entries(actions).forEach(([action, handler]) => { try { navigator.mediaSession.setActionHandler(action, handler); } catch (_) {} });
+      }
       const playerModal=document.getElementById('playerModal'),treeModal=document.getElementById('treeModal');
       function showPlayer(){playerModal.classList.add('open');playerModal.setAttribute('aria-hidden','false');}
       function hidePlayer(){playerModal.classList.remove('open');playerModal.setAttribute('aria-hidden','true');}
@@ -312,6 +345,8 @@
           playbackState='playing';
           titleNode.textContent=data.title||'Без названия';
           subtitleNode.textContent=data.artist||(data.source==='local'?'Локальный файл':'YouTube');
+          activeArtwork=data.artwork||'';
+          syncAndroidMediaSession(data);
           hintNode.textContent='Воспроизведение';
           updateToggle();
           pauseOther(data.source);
@@ -328,11 +363,13 @@
           playbackState=data.state==='playing'?'playing':'paused';
           hintNode.textContent=playbackState==='playing'?'Воспроизведение':'Пауза';
           updateToggle();
+          if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState=playbackState; } catch (_) {} }
           if(musicCore)musicCore.setPlaybackState(playbackState,{source:data.source});
         }
         if(data.type==='duosound:progress'&&data.source===activeSource){
           currentPosition=Number(data.position)||0;currentDuration=Number(data.duration)||0;
           if(musicCore)musicCore.updateProgress(data.position,data.duration);
+          if ('mediaSession' in navigator && currentDuration > 0) { try { navigator.mediaSession.setPositionState?.({ duration: currentDuration, playbackRate: 1, position: Math.min(currentPosition, currentDuration) }); } catch (_) {} }
           if(data.duration)hintNode.textContent=Math.floor(data.position)+' / '+Math.floor(data.duration)+' сек';
           document.getElementById('playerSeek').value=currentDuration?Math.round(currentPosition/currentDuration*1000):0;
         }
