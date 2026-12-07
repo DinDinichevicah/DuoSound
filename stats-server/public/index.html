@@ -1129,6 +1129,16 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       updateTree(currentName);
       render();
       window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: metadataFor(files[index]).title, artist: metadataFor(files[index]).artist || 'Не указан', state: 'playing' }, location.origin);
+      publishLocalQueue();
+    }
+    function publishLocalQueue() {
+      const items = playOrder.map(index => {
+        const file = files[index];
+        if (!file) return null;
+        const meta = metadataFor(file);
+        return { id: localFileId(file), title: meta.title || file.name, channel: meta.artist || 'Локальная библиотека', thumbnail: '', duration: 0 };
+      }).filter(Boolean);
+      window.parent.postMessage({ type: 'duosound:queue', source: 'local', items, currentIndex: orderPosition }, location.origin);
     }
     function playNextLocal() {
       if (orderPosition + 1 < playOrder.length) {
@@ -1152,6 +1162,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       }
       orderPosition = -1;
       playNextLocal();
+      publishLocalQueue();
       document.getElementById('libraryStatus').textContent = 'Плейлист перемешан · ' + files.length + ' треков в очереди.';
     }
 
