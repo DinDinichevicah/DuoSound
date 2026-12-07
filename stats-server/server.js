@@ -1178,12 +1178,14 @@ app.get('/api/friends/:username/forest', requireSession, async (req, res) => {
               COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays
        FROM plays WHERE google_id=$1 GROUP BY track,artist ORDER BY plays DESC,track ASC`,
       [friendId]
-    );    res.json({ profile: { username: target.rows[0].username, display_name: target.rows[0].display_name }, tracks: tracks.rows });
+    );
+    res.json({ profile: { username: target.rows[0].username, display_name: target.rows[0].display_name }, tracks: tracks.rows });
   } catch (error) { console.error('Friend forest read failed:', error.message); res.status(500).json({ error: 'forest_failed' }); }
 });
 
 // Account-scoped listening analytics. Legacy anonymous/API-key events remain
-// outside personal analytics; they are never attributed to an arbitrary user.app.get('/api/insights', requireSession, async (req, res) => {
+// outside personal analytics; they are never attributed to an arbitrary user.
+app.get('/api/insights', requireSession, async (req, res) => {
   try {
     const id = req.duoSession.google_id;
     const [summary, topTracks, activity] = await Promise.all([
@@ -1377,3 +1379,19 @@ app.post('/manual', async (req, res, next) => {
     res.json({ ok: true });
   } catch (err) {
     console.error(err.message);
+    res.status(500).json({ error: 'db' });
+  }
+});
+
+
+async function start() {
+  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required; refusing to start without durable storage.');
+  await init();
+  await pool.query('SELECT 1');
+  app.listen(PORT, () => console.log('DuoSound API on port ' + PORT + ' — PostgreSQL ready'));
+}
+
+start().catch((error) => {
+  console.error('DuoSound startup failed:', error.message);
+  process.exit(1);
+});
