@@ -95,7 +95,7 @@ const MAX_FIREFLIES = 500;      // светлячков не больше 500
 const MAX_LIANAS = 100;         // лиан не больше 100 (одна на 10 прослушиваний, как и веток не больше 1000)
 const LIANA_EVERY = 10;         // одна лиана на 10 прослушиваний
 const FIREFLY_EVERY = 10;       // после 1000 прослушиваний: один светлячок на 10 прослушиваний
-const SMALL_FROM = 30;          // деревья до 30 прослушиваний могут стоять под большими
+const SPACING = 1.15;           // во сколько раз просторнее расставлены деревья (1 — впритык)
 const HEIGHT_RANGE = 24;          // на сколько единиц дерево вырастает от саженца до 1000 прослушиваний
 const MIN_HEIGHT = 1.2;           // самый маленький саженец
 const SATURATION = 30;          // чем меньше, тем быстрее дерево толстеет: на 50 прослушиваниях уже ~80% размера и толщины
@@ -781,12 +781,12 @@ function setSong(name, plays, mood, doLayout = true) {
 }
 
 // расстановка: самые большие в центре, остальные по спирали наружу, всё мельче и дальше.
-// большие деревья не слипаются; совсем маленькие (до 30 прослушиваний) разбросаны по лесу и могут стоять под большими
+// все деревья, даже самые маленькие, ставятся без наложения друг на друга: чем больше прослушиваний, тем ближе к центру
 let forestR = 10;
 function layout() {
   const list = [...songs.values()].sort((x, y) => y.plays - x.plays || (x.name < y.name ? -1 : 1));
   const GOLDEN = 2.399963;   // золотой угол: деревья ложатся спиралью, как семечки в подсолнухе
-  const bigs = [], smalls = [], dists = [];
+  const bigs = [], dists = [];
   // сетка ускоряет поиск соседей, когда деревьев много
   const CELL = 8, grid = new Map();
   const key = (i, j) => i * 100003 + j;
@@ -801,8 +801,8 @@ function layout() {
   const ANGLES = 16;
   let maxD = 0;
   list.forEach((s, i) => {
-    const rad = s.extent;
-    if (s.plays >= SMALL_FROM) {
+    const rad = s.extent * SPACING;   // запас по краям, чтобы кроны не касались
+    {
       const base = i * GOLDEN + (rng(hash(s.name + '|pos'))() - 0.5) * 0.4;
       // ближе к центру, чем были последние деревья, свободных мест уже нет — начинаем поиск чуть дальше
       const n = bigs.length, startD = n > 25 ? Math.max(0, dists[n - 25] * 0.8) : 0;
@@ -823,18 +823,6 @@ function layout() {
     }
   });
   const R = Math.max(maxD, 8);
-  list.forEach((s) => {
-    if (s.plays >= SMALL_FROM) return;
-    const rad = s.extent, rr = rng(hash(s.name + '|pos'));
-    let x = 0, z = 0;
-    for (let tries = 0; tries < 40; tries++) {
-      const r = R * (0.3 + 0.7 * Math.sqrt(rr())), a = rr() * Math.PI * 2;
-      x = Math.cos(a) * r; z = Math.sin(a) * r;
-      if (smalls.every(p => Math.hypot(p.x - x, p.z - z) >= (p.rad + rad) * 0.9)) break;
-    }
-    smalls.push({ x, z, rad });
-    s.group.position.set(x, 0, z);
-  });
   forestR = R;
   rebuildFloorNature(R + 8);
   // земля и туман растут вместе с лесом
