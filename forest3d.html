@@ -1122,11 +1122,11 @@ function applyForestQuality() {
   const shadowsButton = $('shadowsBtn');
   const detailsButton = $('detailsBtn');
   if (shadowsButton) {
-    shadowsButton.textContent = shadowsEnabled ? 'Тени: вкл' : 'Убрать тени';
+    shadowsButton.textContent = shadowsEnabled ? 'Убрать тени' : 'Вернуть тени';
     shadowsButton.setAttribute('aria-pressed', String(shadowsEnabled));
   }
   if (detailsButton) {
-    detailsButton.textContent = detailsEnabled ? 'Детали: вкл' : 'Убрать детали';
+    detailsButton.textContent = detailsEnabled ? 'Убрать детали' : 'Вернуть детали';
     detailsButton.setAttribute('aria-pressed', String(detailsEnabled));
   }
 }
