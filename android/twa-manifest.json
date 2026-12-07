@@ -18,8 +18,8 @@
   "enableSiteSettingsShortcut": true,
   "splashScreenFadeOutDuration": 300,
   "minSdkVersion": 24,
-  "appVersion": "1.0.0",
-  "appVersionCode": 1,
+  "appVersion": "1.0.1",
+  "appVersionCode": 2,
   "signingKey": {
     "path": "./duosound-upload-key.keystore",
     "alias": "duosound"
