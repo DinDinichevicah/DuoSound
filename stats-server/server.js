@@ -645,21 +645,25 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const discoveryQuery = queryArtist && queryTrack
       ? '"' + queryArtist + '" "' + queryTrack + '"'
       : '"' + queryTrack + '" official audio';
-    try {
-      const discovered = await youtube.search.list({
-        part: 'snippet',
-        type: 'video',
-        videoCategoryId: '10',
-        order: 'relevance',
-        maxResults: 50,
-        q: discoveryQuery
-      });
-      addItems(discovered.data.items, 'discovery');
-    } catch (searchError) {
-      // Still allow the subscription/playlist sources to work if search quota
-      // is temporarily unavailable.
-      console.warn('Jam discovery search failed:', searchError.message);
-    }
+    // Start the main discovery request now; collect subscriptions and playlists
+    // while YouTube search is in flight instead of waiting for each source.
+    const discoveryPromise = (async () => {
+      try {
+        const discovered = await youtube.search.list({
+          part: 'snippet',
+          type: 'video',
+          videoCategoryId: '10',
+          order: 'relevance',
+          maxResults: 50,
+          q: discoveryQuery
+        });
+        addItems(discovered.data.items, 'discovery');
+      } catch (searchError) {
+        // Still allow the subscription/playlist sources to work if search quota
+        // is temporarily unavailable.
+        console.warn('Jam discovery search failed:', searchError.message);
+      }
+    })();
 
     // Secondary discovery: followed channels plus channels explicitly marked
     // as music channels in DuoSound preferences.
@@ -740,6 +744,8 @@ app.get('/api/jam', requireSession, async (req, res) => {
     } catch (error) {
       console.warn('Jam user playlists source failed:', error.message);
     }
+
+    await discoveryPromise;
 
     // Duration is the reliable API-side Shorts signal available to us.
     const candidateIds = [...candidates.keys()];
