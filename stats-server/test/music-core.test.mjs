@@ -224,3 +224,33 @@ test('events include a snapshot and unsubscribe stops listeners', async (t) => {
   await core.playTrack({ source: 'local', id: 'unsubbed', title: 'Не должен приходить' });
   assert.equal(trackChanges, 0);
 });
+
+
+test('syncTrack adopts playback from an external source without a fake adapter', () => {
+  const core = freshCore();
+  const events = [];
+  core.subscribe('*', event => events.push(event.type));
+  const snapshot = core.syncTrack({
+    source: 'youtube',
+    id: 'video-1',
+    title: 'YouTube track',
+    artist: 'Channel',
+    duration: 180
+  }, 'playing');
+  assert.equal(snapshot.current.id, 'video-1');
+  assert.equal(snapshot.state, 'playing');
+  assert.equal(snapshot.duration, 180);
+  assert.deepEqual(events, ['trackchange', 'playing']);
+  assert.throws(() => core.syncTrack({ source: 'local', id: 'x' }, 'unknown'), /Invalid playback state/);
+});
+
+test('playNext keeps the queued item when its adapter fails', async () => {
+  const core = freshCore();
+  core.registerAdapter('local', {
+    play: async () => { throw new Error('device unavailable'); }
+  });
+  core.enqueue({ source: 'local', id: 'retry-me', title: 'Retry me' });
+  await assert.rejects(core.playNext(), /device unavailable/);
+  assert.equal(core.getSnapshot().queueLength, 1);
+  assert.equal(core.getSnapshot().queue[0].id, 'retry-me');
+});
