@@ -318,6 +318,10 @@
             if(musicCore) musicCore.syncTrack(track, data.state || 'playing');
           }catch(error){hintNode.textContent='Не удалось синхронизировать трек: '+error.message;}
         }
+        if(data.type==='duosound:ended'&&data.source===activeSource&&musicCore){
+          Promise.resolve(musicCore.notifyEnded()).catch(error=>{hintNode.textContent='Не удалось включить следующий трек: '+error.message;});
+          return;
+        }
         if(data.type==='duosound:state'&&data.source===activeSource){
           playbackState=data.state==='playing'?'playing':'paused';
           hintNode.textContent=playbackState==='playing'?'Воспроизведение':'Пауза';
