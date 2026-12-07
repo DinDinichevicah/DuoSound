@@ -269,7 +269,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
       currentObjectUrl = null;
       files = []; current = -1; currentName = null; playOrder = []; orderPosition = -1;
-      track.textContent = 'Ничего не выбрано';
+      updatePlayerDisplay();
       document.getElementById('libraryStatus').textContent = 'Библиотека очищена на этом устройстве.';
       render();
     }
