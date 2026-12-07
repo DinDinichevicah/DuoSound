@@ -738,7 +738,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const classification = classifyMusic(candidate, { ...details, durationSeconds: seconds });
       candidate.musicConfidence = classification.confidence;
       candidate.musicReason = classification.reason;
-      if (!seconds || seconds <= 180 ||
+      if (!seconds || seconds < 45 ||
           /#shorts|\bshorts\b|#шортс|\bшортс\b/i.test(candidate.title) ||
           !classification.isMusic) {
         candidates.delete(id);
