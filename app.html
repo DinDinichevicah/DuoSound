@@ -232,8 +232,9 @@
       document.getElementById('expandPlayer').addEventListener('click',showPlayer);document.getElementById('closePlayer').addEventListener('click',hidePlayer);playerModal.addEventListener('click',e=>{if(e.target===playerModal)hidePlayer();});
       document.getElementById('expandedToggle').addEventListener('click',()=>command('toggle'));document.getElementById('expandedNext').addEventListener('click',()=>command('next'));document.getElementById('expandedPrevious').addEventListener('click',()=>command('previous'));
       document.getElementById('playerSeek').addEventListener('change',e=>{if(currentDuration>0)command('seek:'+Math.round(Number(e.target.value)/1000*currentDuration));});
-      function renderExpandedQueue(){const node=document.getElementById('expandedQueue');node.innerHTML=expandedQueue.length?expandedQueue.map((t,i)=>'<div class="data-row"><span>'+(i+1)+'. '+escapeText(t.title||'Видео')+'<br><small>'+escapeText(t.channel||'')+'</small></span><button class="action" data-queue-play="'+i+'">▶</button></div>').join(''):'<div class="data-row">Очередь пока пуста</div>';}
-      document.getElementById('expandedQueue').addEventListener('click',e=>{const b=e.target.closest('[data-queue-play]');if(b){const t=expandedQueue[Number(b.dataset.queuePlay)];if(t)sendTo('youtube',{type:'duosound:play-video',id:t.id,title:t.title,channel:t.channel});}});
+      let activeQueueSource='youtube';
+      function renderExpandedQueue(){const node=document.getElementById('expandedQueue');node.innerHTML=expandedQueue.length?expandedQueue.map((t,i)=>'<div class="data-row"><span>'+(i+1)+'. '+escapeText(t.title||'Трек')+'<br><small>'+escapeText(t.channel||'')+'</small></span><button class="action" data-queue-play="'+i+'">▶</button></div>').join(''):'<div class="data-row">Очередь пока пуста</div>';}
+      document.getElementById('expandedQueue').addEventListener('click',e=>{const b=e.target.closest('[data-queue-play]');if(b){const t=expandedQueue[Number(b.dataset.queuePlay)];if(!t)return;if(activeQueueSource==='local')sendTo('local',{type:'duosound:play-track',id:t.id});else sendTo('youtube',{type:'duosound:play-video',id:t.id,title:t.title,channel:t.channel});}});
       document.getElementById('closeTree').addEventListener('click',()=>treeModal.classList.remove('open'));
       document.getElementById('openTreeStats').addEventListener('click',()=>{treeModal.classList.remove('open');activate('insights');loadInsights();});
       document.getElementById('playTreeTrack').addEventListener('click',()=>{const title=document.getElementById('treeTitle').textContent,artist=document.getElementById('treeArtist').textContent;activate('youtube');sendTo('youtube',{type:'duosound:play-track',title,artist});treeModal.classList.remove('open');});
@@ -331,10 +332,11 @@
         }
         if(data.type==='duosound:queue'){
           expandedQueue=Array.isArray(data.items)?data.items:[];
-          if(musicCore&&data.source==='youtube'){
+          if(data.source==='local'||data.source==='youtube') activeQueueSource=data.source;
+          if(musicCore&&(data.source==='youtube'||data.source==='local')){
             const currentIndex=Number.isInteger(data.currentIndex)?data.currentIndex:-1;
             const upcoming=expandedQueue.slice(Math.max(0,currentIndex+1)).map(item=>({
-              source:'youtube',
+              source:data.source,
               id:String(item.id||''),
               title:item.title||'Без названия',
               artist:item.channel||'',
