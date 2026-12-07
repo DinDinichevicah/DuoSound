@@ -314,7 +314,7 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       if (!picture || !Array.isArray(picture.data) || !picture.data.length) return '';
       try {
         const bytes = new Uint8Array(picture.data);
-        const mime = /^image\\//i.test(String(picture.format || '')) ? picture.format : 'image/jpeg';
+        const mime = /^image\//i.test(String(picture.format || '')) ? picture.format : 'image/jpeg';
         const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
         localArtworkUrls.set(key, url);
         return url;
