@@ -276,6 +276,8 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
       currentObjectUrl = null;
       files = []; current = -1; currentName = null; playOrder = []; orderPosition = -1; localMetadata.clear();
+      for (const url of localArtworkUrls.values()) URL.revokeObjectURL(url);
+      localArtworkUrls.clear();
       updatePlayerDisplay();
       document.getElementById('libraryStatus').textContent = 'Библиотека очищена на этом устройстве.';
       render();
@@ -1264,9 +1266,19 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
         for(let x=0;x<width;x+=4){const y=mid+Math.sin(x*.025)*3+Math.sin(x*.009)*2;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}
         ctx.stroke();
       }
-      visualizerFrame=requestAnimationFrame(drawVisualizer);
+      if (!player.paused && !document.hidden) visualizerFrame=requestAnimationFrame(drawVisualizer);
+      else visualizerFrame=0;
     }
-    function ensureVisualizer() { if (!visualizerFrame) drawVisualizer(); }
+    function ensureVisualizer() { if (!visualizerFrame && !player.paused && !document.hidden) drawVisualizer(); }
+    function stopVisualizer() {
+      if (visualizerFrame) cancelAnimationFrame(visualizerFrame);
+      visualizerFrame=0;
+      drawVisualizer();
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { if (visualizerFrame) cancelAnimationFrame(visualizerFrame); visualizerFrame=0; }
+      else if (!player.paused) ensureVisualizer();
+    });
     function render() {
       list.innerHTML = '';
       const query = String(document.getElementById('searchTracks')?.value || '').trim().toLocaleLowerCase();
@@ -1346,12 +1358,14 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       if (Number.isFinite(player.duration)) player.currentTime = Number(event.target.value)/1000*player.duration;
     });
     document.getElementById('volumeLocal').addEventListener('input', event => { player.volume = Number(event.target.value); });
-    ensureVisualizer();
+    drawVisualizer();
 
     player.addEventListener('loadedmetadata', updatePlayerDisplay);
     player.addEventListener('timeupdate', updatePlayerDisplay);
     player.addEventListener('play', updatePlayerDisplay);
+    player.addEventListener('play', ensureVisualizer);
     player.addEventListener('pause', updatePlayerDisplay);
+    player.addEventListener('pause', stopVisualizer);
     player.addEventListener('play', () => {
       if (current >= 0 && files[current]) window.parent.postMessage({ type: 'duosound:state', source: 'local', state: 'playing' }, location.origin);
     });
