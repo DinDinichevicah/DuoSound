@@ -1,0 +1,28 @@
+{
+  "packageId": "com.duosound.app",
+  "host": "duosound.onrender.com",
+  "name": "DuoSound",
+  "launcherName": "DuoSound",
+  "display": "standalone",
+  "orientation": "any",
+  "themeColor": "#101116",
+  "themeColorDark": "#101116",
+  "navigationColor": "#101116",
+  "navigationColorDark": "#101116",
+  "backgroundColor": "#101116",
+  "startUrl": "/?source=android",
+  "iconUrl": "https://duosound.onrender.com/icons/duosound.svg",
+  "webManifestUrl": "https://duosound.onrender.com/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "enableNotifications": false,
+  "enableSiteSettingsShortcut": true,
+  "splashScreenFadeOutDuration": 300,
+  "minSdkVersion": 24,
+  "appVersion": "1.0.0",
+  "appVersionCode": 1,
+  "signingKey": {
+    "path": "./duosound-upload-key.keystore",
+    "alias": "duosound"
+  },
+  "fingerprints": []
+}
