@@ -452,7 +452,7 @@ app.put('/api/preferences', requireSession, async (req, res) => {
 
 
 const jamCache = new Map();
-const JAM_ALGORITHM_VERSION = 6;
+const JAM_ALGORITHM_VERSION = 7;
 app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
@@ -476,6 +476,9 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const history = await pool.query(
       `SELECT track, artist, youtube_video_id,
               COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
+              COUNT(*) FILTER (WHERE finished)::int AS completions,
+              COUNT(*) FILTER (WHERE NOT finished)::int AS skips,
+              AVG(seconds_played)::int AS avg_seconds,
               MAX(started_at) AS last_played
        FROM plays
        WHERE google_id=$1 AND started_at >= now() - interval '180 days'
@@ -538,20 +541,27 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const artistName = parsed.explicitArtist ||
         (storedArtist && normalize(storedArtist) !== normalize(parsed.channel) ? storedArtist : '');
       const plays = Math.max(1, Number(row.plays || 1));
+      const completions = Number(row.completions || 0);
+      const skips = Number(row.skips || 0);
+      // Finishing a track is a stronger positive taste signal; leaving early is softer negative feedback.
+      const engagement = Math.max(0.25, plays + completions * 1.5 - skips * 0.65);
       if (artistName && !isBlockedContent(artistName)) {
-        artistWeights.set(artistName, (artistWeights.get(artistName) || 0) + plays);
+        artistWeights.set(artistName, (artistWeights.get(artistName) || 0) + engagement);
       }
       const artistTokens = new Set(tokens(artistName));
       for (const token of tokens(parsed.title)) {
         if (artistTokens.has(token) || stopWords.has(token)) continue;
-        termWeights.set(token, (termWeights.get(token) || 0) + plays);
+        termWeights.set(token, (termWeights.get(token) || 0) + engagement);
       }
     }
 
     const rankedArtists = [...artistWeights.entries()]
       .sort((a, b) => b[1] - a[1]);
     // Sample broadly from the listener's strongest 50 distinct musical plays.
-    const topSeeds = musicSeeds.slice(0, Math.min(50, musicSeeds.length));
+    const topSeeds = musicSeeds.slice().sort((a, b) => {
+      const weight = row => Number(row.plays || 0) + Number(row.completions || 0) * 1.5 - Number(row.skips || 0) * 0.65;
+      return weight(b) - weight(a) || String(b.last_played).localeCompare(String(a.last_played));
+    }).slice(0, Math.min(50, musicSeeds.length));
     const seed = topSeeds[Math.floor(Math.random() * topSeeds.length)];
     const parsedSeed = parseTrack(seed.track);
     const storedSeedArtist = String(seed.artist || '').trim();
@@ -564,6 +574,11 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const channelText = normalize(channel);
       const candidateTokens = new Set(tokens(titleText + ' ' + channelText));
       let score = source === 'discovery' ? 8 : source === 'subscription' ? 4 : 2;
+      const priorListening = seeds.find(row => row.youtube_video_id === videoId);
+      if (priorListening) {
+        score += Math.min(12, Number(priorListening.completions || 0) * 4);
+        score -= Math.min(10, Number(priorListening.skips || 0) * 2);
+      }
       if (feedback.get(videoId) === 'song') score += 30;
 
       for (const [artistName, plays] of rankedArtists) {
