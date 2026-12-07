@@ -1362,7 +1362,10 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
         if (typeof action === 'string' && action.startsWith('seek:')) { const seconds=Number(action.slice(5)); if(Number.isFinite(seconds)) player.currentTime=Math.max(0,Math.min(seconds,player.duration||seconds)); }
       }
     });
-    player.addEventListener('ended', () => playNextLocal());
+    player.addEventListener('ended', () => {
+      if (window.parent !== window) window.parent.postMessage({ type: 'duosound:ended', source: 'local' }, location.origin);
+      else playNextLocal();
+    });
 
     document.getElementById('resetKey').addEventListener('click', () => {
       localStorage.removeItem('duoKey');
