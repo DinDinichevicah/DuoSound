@@ -11,6 +11,11 @@ on:
       - '.github/workflows/android-twa.yml'
       - 'manifest.webmanifest'
       - 'icons/**'
+      - 'app.html'
+      - 'index.html'
+      - 'youtube.html'
+      - 'forest3d.html'
+      - 'stats-server/public/**'
 
 permissions:
   contents: write   # нужно, чтобы выкладывать APK на страницу Releases
