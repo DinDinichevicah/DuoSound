@@ -254,3 +254,21 @@ test('playNext keeps the queued item when its adapter fails', async () => {
   assert.equal(core.getSnapshot().queueLength, 1);
   assert.equal(core.getSnapshot().queue[0].id, 'retry-me');
 });
+
+
+test('replaceQueue atomically mirrors an external queue and emits one event', () => {
+  const core = freshCore();
+  const events = [];
+  core.subscribe('queuechange', event => events.push(event));
+  core.enqueue({ source: 'local', id: 'old', title: 'Old' });
+  events.length = 0;
+  const result = core.replaceQueue([
+    { source: 'youtube', id: 'next-a', title: 'Next A' },
+    { source: 'youtube', id: 'next-b', title: 'Next B' }
+  ]);
+  assert.deepEqual(result.map(track => track.id), ['next-a', 'next-b']);
+  assert.deepEqual(core.getSnapshot().queue.map(track => track.id), ['next-a', 'next-b']);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].detail.action, 'replace');
+  assert.throws(() => core.replaceQueue(null), /Queue must be an array/);
+});
