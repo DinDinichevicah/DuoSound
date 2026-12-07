@@ -272,3 +272,23 @@ test('replaceQueue atomically mirrors an external queue and emits one event', ()
   assert.equal(events[0].detail.action, 'replace');
   assert.throws(() => core.replaceQueue(null), /Queue must be an array/);
 });
+
+
+test('transport commands are delegated to the current source adapter', async () => {
+  const core = freshCore();
+  const calls = [];
+  core.registerAdapter('youtube', {
+    play: async () => {},
+    pause: async () => calls.push('pause'),
+    resume: async () => calls.push('resume'),
+    next: async () => calls.push('next'),
+    previous: async () => calls.push('previous'),
+    shuffle: async () => calls.push('shuffle')
+  });
+  core.syncTrack({ source: 'youtube', id: 'current', title: 'Current' }, 'playing');
+  await core.next();
+  await core.previous();
+  await core.shuffle();
+  await core.toggle();
+  assert.deepEqual(calls, ['next', 'previous', 'shuffle', 'pause']);
+});
