@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - 'app.html'
+      - 'manifest.webmanifest'
+      - 'sw.js'
+      - 'icons/**'
       - 'youtube.html'
       - 'index.html'
       - 'forest3d.html'
