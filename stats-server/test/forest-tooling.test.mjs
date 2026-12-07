@@ -161,7 +161,7 @@ test('Локальный плеер использует общий трансп
   assert.ok(indexPage.includes("if (action === 'shuffle') shuffleLocal()"));
   assert.ok(appShell.includes("musicCore.registerAdapter('local'"));
   assert.ok(appShell.includes("event.source===musicFrame.contentWindow && data.source==='local'"));
-  assert.ok(appShell.includes("if(activeSource==='local')"));
+  assert.ok(appShell.includes("if(method && musicCore && activeSource==='local')"));
   assert.ok(appShell.includes("sendTo('local',{type:'duosound:command',action:'next'})"));
 });
 
