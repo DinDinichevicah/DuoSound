@@ -64,6 +64,15 @@
       .section-name{font-size:14px}
       .playerbar{padding:6px 9px!important}
     }
+        .rank-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+    .rank-tools input{flex:1;min-width:150px;background:#1b1d26;border:1px solid var(--line);border-radius:10px;padding:10px;color:var(--text)}
+    .rank-list{max-height:min(58vh,620px);overflow:auto;overscroll-behavior:contain;padding-right:3px}
+    .rank-list .data-row{align-items:center;min-height:58px}
+    .rank-pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px}
+    .rank-pagination button{border:1px solid var(--line);border-radius:10px;padding:9px 13px;background:var(--panel2)}
+    .rank-pagination button:disabled{opacity:.35}
+    .rank-tabs{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0}
+    .rank-tabs button[aria-pressed=true]{background:var(--accent);color:#17131d;border-color:transparent;font-weight:800}
     </style>
 </head>
 <body>
@@ -106,7 +115,7 @@
           <iframe id="forestFrame" data-src="/index.html?section=forest" title="Музыкальный лес" loading="lazy" allow="fullscreen" allowfullscreen></iframe>
         </section>
         <section class="view" id="insightsView" aria-label="Статистика">
-          <div class="data-view"><h2>Твоя статистика</h2><div class="metric-grid" id="metricGrid"><div class="metric"><b>—</b><small>Прослушивания</small></div><div class="metric"><b>—</b><small>Песни</small></div><div class="metric"><b>—</b><small>Исполнители</small></div></div><h3>Топ-100 песен</h3><div class="data-list" id="topTracks"><div class="data-row">Войди в аккаунт, чтобы загрузить статистику</div></div><h3>История активности · 30 дней</h3><svg class="activity-chart" id="activityChart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="История активности за 30 дней"></svg><h3>Рейтинг слушателей</h3><div class="segmented"><button class="action" id="globalRank">Мировой</button><button class="action" id="friendsRank">Друзья</button><button class="action" id="rankPlays">По прослушиваниям</button></div><div class="data-list" id="leaderboard"><div class="data-row">Загрузка рейтинга…</div></div><p class="hint" id="insightsHint"></p></div>
+          <div class="data-view"><h2>Твоя статистика</h2><div class="metric-grid" id="metricGrid"><div class="metric"><b>—</b><small>Прослушивания</small></div><div class="metric"><b>—</b><small>Песни</small></div><div class="metric"><b>—</b><small>Исполнители</small></div></div><h3>Топ-100 твоих песен</h3><div class="rank-tools"><input id="trackTopSearch" type="search" placeholder="Найти песню или исполнителя…" aria-label="Поиск в топе песен"></div><div class="data-list rank-list" id="topTracks"><div class="data-row">Войди в аккаунт, чтобы загрузить статистику</div></div><div class="rank-pagination"><button id="trackTopPrev" type="button" disabled>← Назад</button><span class="hint" id="trackTopPage">Страница 1</span><button id="trackTopNext" type="button" disabled>Дальше →</button></div><h3>История активности · 30 дней</h3><svg class="activity-chart" id="activityChart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="История активности за 30 дней"></svg><h3>Топ слушателей</h3><div class="rank-tabs"><button class="action" id="globalRank" aria-pressed="true">Мир</button><button class="action" id="friendsRank" aria-pressed="false">Друзья</button><button class="action" id="rankPlays" aria-pressed="true">По прослушиваниям</button></div><div class="rank-tools"><input id="leaderboardSearch" type="search" placeholder="Найти участника…" aria-label="Поиск в рейтинге"></div><div class="data-list rank-list" id="leaderboard"><div class="data-row">Загрузка рейтинга…</div></div><div class="rank-pagination"><button id="leaderboardPrev" type="button" disabled>← Назад</button><span class="hint" id="leaderboardPage">Страница 1</span><button id="leaderboardNext" type="button" disabled>Дальше →</button></div><p class="hint" id="insightsHint"></p></div>
         </section>
         <section class="view" id="friendsView" aria-label="Друзья">
           <div class="data-view"><h2>Друзья DuoSound</h2><div class="dash-card"><strong>Мой профиль</strong><div class="search-row"><input id="profileUsername" placeholder="Твой ник"><input id="profileDisplayName" placeholder="Имя"></div><div class="search-row" style="margin-top:8px"><select id="forestVisibility" style="flex:1;background:#1b1d26;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px"><option value="friends">Лес виден друзьям</option><option value="private">Лес скрыт от всех</option><option value="public">Лес открыт всем</option></select><button class="action" id="saveProfile">Сохранить</button></div><p class="hint" id="profileHint"></p></div><p class="hint">Найди пользователя по нику и отправь заявку в друзья.</p><div class="search-row"><input id="friendSearchInput" placeholder="Например, music_fan" autocomplete="off"><button class="action" id="friendSearchButton">Найти</button></div><div class="data-list" id="friendSearchResults"></div><h3>Твои друзья</h3><div class="data-list" id="friendsList"><div class="data-row">Войди в аккаунт, чтобы увидеть друзей</div></div><h3>Входящие заявки</h3><div class="data-list" id="friendRequests"><div class="data-row">Нет загруженных заявок</div></div></div>
@@ -218,22 +227,46 @@
       let initial='dashboard';
       try{const saved=sessionStorage.getItem('duosound.activeView');if(saved&&views[saved])initial=saved}catch(_){}
       activate(initial);
+      let ownTopTracks=[],ownTopPage=0,leaderboardItems=[],leaderboardPage=0,leaderboardScope='global';
+      const TOP_PAGE_SIZE=10;
+      function renderOwnTop(){
+        const query=document.getElementById('trackTopSearch').value.trim().toLocaleLowerCase();
+        const filtered=ownTopTracks.filter(t=>(String(t.track||'')+' '+String(t.artist||'')).toLocaleLowerCase().includes(query));
+        const pages=Math.max(1,Math.ceil(filtered.length/TOP_PAGE_SIZE));ownTopPage=Math.min(ownTopPage,pages-1);
+        const start=ownTopPage*TOP_PAGE_SIZE;
+        document.getElementById('topTracks').innerHTML=filtered.slice(start,start+TOP_PAGE_SIZE).map((t,i)=>'<div class="data-row"><span><b>#'+(start+i+1)+' · '+escapeText(t.track)+'</b><br><small>'+escapeText(t.artist||'Исполнитель не указан')+'</small></span><b>'+Number(t.plays||0).toLocaleString('ru-RU')+'</b></div>').join('')||'<div class="data-row">Ничего не найдено</div>';
+        document.getElementById('trackTopPage').textContent='Страница '+(ownTopPage+1)+' из '+pages+' · '+filtered.length+' песен';
+        document.getElementById('trackTopPrev').disabled=ownTopPage===0;document.getElementById('trackTopNext').disabled=ownTopPage>=pages-1;
+      }
+      function renderLeaderboard(){
+        const query=document.getElementById('leaderboardSearch').value.trim().toLocaleLowerCase();
+        const filtered=leaderboardItems.filter(x=>String(x.display_name||'').toLocaleLowerCase().includes(query));
+        const pages=Math.max(1,Math.ceil(filtered.length/TOP_PAGE_SIZE));leaderboardPage=Math.min(leaderboardPage,pages-1);
+        const start=leaderboardPage*TOP_PAGE_SIZE;
+        document.getElementById('leaderboard').innerHTML=filtered.slice(start,start+TOP_PAGE_SIZE).map(x=>'<div class="data-row"><span><b>#'+x.rank+' · '+escapeText(x.display_name)+'</b></span><b>'+Number(x.plays||0).toLocaleString('ru-RU')+'</b></div>').join('')||'<div class="data-row">Ничего не найдено</div>';
+        document.getElementById('leaderboardPage').textContent='Страница '+(leaderboardPage+1)+' из '+pages+' · '+filtered.length+' участников';
+        document.getElementById('leaderboardPrev').disabled=leaderboardPage===0;document.getElementById('leaderboardNext').disabled=leaderboardPage>=pages-1;
+      }
+      document.getElementById('trackTopSearch').addEventListener('input',()=>{ownTopPage=0;renderOwnTop();});
+      document.getElementById('trackTopPrev').addEventListener('click',()=>{ownTopPage=Math.max(0,ownTopPage-1);renderOwnTop();});
+      document.getElementById('trackTopNext').addEventListener('click',()=>{ownTopPage++;renderOwnTop();});
+      document.getElementById('leaderboardSearch').addEventListener('input',()=>{leaderboardPage=0;renderLeaderboard();});
+      document.getElementById('leaderboardPrev').addEventListener('click',()=>{leaderboardPage=Math.max(0,leaderboardPage-1);renderLeaderboard();});
+      document.getElementById('leaderboardNext').addEventListener('click',()=>{leaderboardPage++;renderLeaderboard();});
       async function loadInsights(){
         const hint=document.getElementById('insightsHint'),grid=document.getElementById('metricGrid'),list=document.getElementById('topTracks');
         try{
           const r=await fetch('/api/insights',{credentials:'include',cache:'no-store'});
           if(!r.ok)throw new Error(r.status===401?'Войди через Google, чтобы увидеть личную статистику.':'Не удалось загрузить статистику.');
           const d=await r.json(),s=d.summary||{};
-          
           grid.innerHTML=[['Прослушивания',Number(s.plays||0).toLocaleString('ru-RU')],['Песни',Number(s.unique_tracks||0).toLocaleString('ru-RU')],['Исполнители',Number(s.unique_artists||0).toLocaleString('ru-RU')]].map(x=>'<div class="metric"><b>'+x[1]+'</b><small>'+x[0]+'</small></div>').join('');
-          list.innerHTML=(d.top_tracks||[]).map((t,i)=>'<div class="data-row"><span>'+(i+1)+'. '+escapeText(t.track)+'<br><small>'+escapeText(t.artist||'')+'</small></span><b>'+Number(t.plays||0).toLocaleString('ru-RU')+'</b></div>').join('')||'<div class="data-row">Пока нет подтверждённых прослушиваний</div>';
+          ownTopTracks=(d.top_tracks||[]).slice(0,100);ownTopPage=0;renderOwnTop();
           const vals=(d.activity||[]).slice(-30).map(x=>Number(x.plays)||0);if(vals.length){const max=Math.max(1,...vals),pts=vals.map((v,i)=>[20+i*(560/Math.max(1,vals.length-1)),130-v/max*105]);document.getElementById('activityChart').innerHTML='<polyline fill="none" stroke="#b995ed" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="'+pts.map(p=>p.join(',')).join(' ')+'"/>';}else document.getElementById('activityChart').innerHTML='<text x="20" y="75" fill="#a9a2b7" font-size="16">Недостаточно данных для графика</text>';
           loadLeaderboard('global');
           hint.textContent='Скроббл засчитывается после 30 секунд воспроизведения.';
         }catch(e){hint.textContent=e.message;list.innerHTML='<div class="data-row">'+escapeText(e.message)+'</div>';}
       }
-      let leaderboardScope='global';
-      async function loadLeaderboard(scope=leaderboardScope){leaderboardScope=scope;const box=document.getElementById('leaderboard');box.innerHTML='<div class="data-row">Загружаем рейтинг…</div>';try{const r=await fetch('/api/leaderboard?scope='+scope,{credentials:'include'}),d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Рейтинг недоступен');box.innerHTML=(d.items||[]).map(x=>'<div class="data-row"><span>#'+x.rank+' '+escapeText(x.display_name)+'</span><b>'+Number(x.plays||0).toLocaleString('ru-RU')+'</b></div>').join('')||'<div class="data-row">Пока нет участников</div>';}catch(e){box.innerHTML='<div class="data-row">'+escapeText(e.message)+'</div>';}}
+      async function loadLeaderboard(scope=leaderboardScope){leaderboardScope=scope;const box=document.getElementById('leaderboard');box.innerHTML='<div class="data-row">Загружаем рейтинг…</div>';try{const r=await fetch('/api/leaderboard?scope='+scope,{credentials:'include'}),d=await r.json();if(!r.ok)throw new Error(d.message||d.error||'Рейтинг недоступен');leaderboardItems=(d.items||[]).slice(0,100);leaderboardPage=0;renderLeaderboard();document.getElementById('globalRank').setAttribute('aria-pressed',String(scope==='global'));document.getElementById('friendsRank').setAttribute('aria-pressed',String(scope==='friends'));}catch(e){leaderboardItems=[];box.innerHTML='<div class="data-row">'+escapeText(e.message)+'</div>';}}
       document.getElementById('globalRank').addEventListener('click',()=>loadLeaderboard('global'));document.getElementById('friendsRank').addEventListener('click',()=>loadLeaderboard('friends'));
       function escapeText(v){return String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
       async function loadFriends(){
@@ -281,8 +314,9 @@
       const toggleButton = document.getElementById('togglePlayback');
       let activeSource = null;
       let playbackState = 'paused';
-      let currentPosition=0,currentDuration=0,expandedQueue=[],viewedFriendForest=null,activeArtwork='';
+      let currentPosition=0,currentDuration=0,expandedQueue=[],viewedFriendForest=null,activeArtwork='',activeTrackMetadata={};
       function syncAndroidMediaSession(data = {}) {
+        activeTrackMetadata={...activeTrackMetadata,...data};
         if (!('mediaSession' in navigator) || !('MediaMetadata' in window)) return;
         const id = String(data.id || '');
         const artwork = data.artwork || (data.source === 'youtube' && /^[a-zA-Z0-9_-]{11}$/.test(id) ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : activeArtwork);
@@ -436,7 +470,12 @@
           playbackState=data.state==='playing'?'playing':'paused';
           hintNode.textContent=playbackState==='playing'?'Воспроизведение':'Пауза';
           updateToggle();
-          if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState=playbackState; } catch (_) {} }
+          if ('mediaSession' in navigator) {
+            try {
+              navigator.mediaSession.playbackState=playbackState;
+              if (activeTrackMetadata) syncAndroidMediaSession(activeTrackMetadata);
+            } catch (_) {}
+          }
           if(musicCore)musicCore.setPlaybackState(playbackState,{source:data.source});
         }
         if(data.type==='duosound:progress'&&data.source===activeSource){
