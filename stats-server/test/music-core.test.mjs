@@ -274,6 +274,23 @@ test('replaceQueue atomically mirrors an external queue and emits one event', ()
 });
 
 
+test('next plays the shared queued track before delegating to the source adapter', async () => {
+  const core = freshCore();
+  const calls = [];
+  core.registerAdapter('youtube', {
+    play: async track => calls.push('play:' + track.id),
+    next: async () => calls.push('adapter-next')
+  });
+  core.syncTrack({ source: 'youtube', id: 'current', title: 'Current' }, 'playing');
+  core.enqueue({ source: 'youtube', id: 'queued', title: 'Queued' });
+  await core.next();
+  assert.deepEqual(calls, ['play:queued']);
+  assert.equal(core.getSnapshot().current.id, 'queued');
+  assert.equal(core.getSnapshot().queueLength, 0);
+  await core.next();
+  assert.deepEqual(calls, ['play:queued', 'adapter-next']);
+});
+
 test('transport commands are delegated to the current source adapter', async () => {
   const core = freshCore();
   const calls = [];
