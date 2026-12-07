@@ -663,18 +663,21 @@ app.get('/api/jam', requireSession, async (req, res) => {
 
     // Secondary discovery: followed channels plus channels explicitly marked
     // as music channels in DuoSound preferences.
-    const [subscriptions, preferenceResult] = await Promise.all([
+    const [subscriptionsResult, preferenceResult] = await Promise.allSettled([
       youtube.subscriptions.list({ part: 'snippet', mine: true, maxResults: 50 }),
       pool.query('SELECT music_channels FROM account_preferences WHERE google_id = $1', [userId])
     ]);
+    const subscriptions = subscriptionsResult.status === 'fulfilled' ? subscriptionsResult.value : { data: { items: [] } };
+    if (subscriptionsResult.status === 'rejected') console.warn('Jam subscriptions source failed:', subscriptionsResult.reason?.message);
     const subscribed = (subscriptions.data.items || [])
       .map(item => ({
         id: item.snippet?.resourceId?.channelId,
         title: item.snippet?.title || ''
       }))
       .filter(item => item.id);
-    const configuredChannels = Array.isArray(preferenceResult.rows[0]?.music_channels)
-      ? preferenceResult.rows[0].music_channels : [];
+    const configuredChannels = preferenceResult.status === 'fulfilled' && Array.isArray(preferenceResult.value.rows[0]?.music_channels)
+      ? preferenceResult.value.rows[0].music_channels : [];
+    if (preferenceResult.status === 'rejected') console.warn('Jam music-channel preferences failed:', preferenceResult.reason?.message);
     const channelMap = new Map(subscribed.map(item => [item.id, item]));
     for (const id of configuredChannels) {
       if (!channelMap.has(id)) channelMap.set(id, { id, title: '' });
@@ -682,64 +685,88 @@ app.get('/api/jam', requireSession, async (req, res) => {
 
     const channelIds = [...channelMap.keys()].slice(0, 50);
     if (channelIds.length) {
-      const channelResponse = await youtube.channels.list({
-        part: 'contentDetails,snippet',
-        id: channelIds.join(','),
-        maxResults: 50
-      });
-      const uploads = (channelResponse.data.items || [])
-        .map(channel => ({
-          id: channel.contentDetails?.relatedPlaylists?.uploads,
-          title: channel.snippet?.title || channelMap.get(channel.id)?.title || ''
-        }))
-        .filter(channel => channel.id);
-      for (const channel of uploads.slice(0, 5)) {
-        const response = await youtube.playlistItems.list({
-          part: 'snippet,contentDetails',
-          playlistId: channel.id,
+      try {
+        const channelResponse = await youtube.channels.list({
+          part: 'contentDetails,snippet',
+          id: channelIds.join(','),
           maxResults: 50
         });
-        addItems(response.data.items, 'subscription');
+        const uploads = (channelResponse.data.items || [])
+          .map(channel => ({
+            id: channel.contentDetails?.relatedPlaylists?.uploads,
+            title: channel.snippet?.title || channelMap.get(channel.id)?.title || ''
+          }))
+          .filter(channel => channel.id);
+        await Promise.all(uploads.slice(0, 5).map(async channel => {
+          try {
+            const response = await youtube.playlistItems.list({
+              part: 'snippet,contentDetails',
+              playlistId: channel.id,
+              maxResults: 50
+            });
+            addItems(response.data.items, 'subscription');
+          } catch (error) {
+            console.warn('Jam channel playlist failed:', channel.id, error.message);
+          }
+        }));
+      } catch (error) {
+        console.warn('Jam channel discovery failed:', error.message);
       }
     }
 
     // User playlists are supporting sources, not the recommendation engine.
-    const playlists = await youtube.playlists.list({
-      part: 'snippet,contentDetails',
-      mine: true,
-      maxResults: 25
-    });
-    const ownPlaylists = (playlists.data.items || [])
-      .filter(item => Number(item.contentDetails?.itemCount || 0) > 0)
-      .sort((a, b) => Number(b.contentDetails?.itemCount || 0) - Number(a.contentDetails?.itemCount || 0))
-      .slice(0, 3);
-    for (const playlist of ownPlaylists) {
-      const response = await youtube.playlistItems.list({
+    try {
+      const playlists = await youtube.playlists.list({
         part: 'snippet,contentDetails',
-        playlistId: playlist.id,
-        maxResults: 50
+        mine: true,
+        maxResults: 25
       });
-      addItems(response.data.items, 'playlist');
+      const ownPlaylists = (playlists.data.items || [])
+        .filter(item => Number(item.contentDetails?.itemCount || 0) > 0)
+        .sort((a, b) => Number(b.contentDetails?.itemCount || 0) - Number(a.contentDetails?.itemCount || 0))
+        .slice(0, 3);
+      await Promise.all(ownPlaylists.map(async playlist => {
+        try {
+          const response = await youtube.playlistItems.list({
+            part: 'snippet,contentDetails',
+            playlistId: playlist.id,
+            maxResults: 50
+          });
+          addItems(response.data.items, 'playlist');
+        } catch (error) {
+          console.warn('Jam user playlist failed:', playlist.id, error.message);
+        }
+      }));
+    } catch (error) {
+      console.warn('Jam user playlists source failed:', error.message);
     }
 
     // Duration is the reliable API-side Shorts signal available to us.
     const candidateIds = [...candidates.keys()];
     const videoDetails = new Map();
+    const detailBatches = [];
     for (let index = 0; index < candidateIds.length; index += 50) {
-      const response = await youtube.videos.list({
-        part: 'snippet,contentDetails',
-        id: candidateIds.slice(index, index + 50).join(','),
-        maxResults: 50
-      });
-      for (const video of response.data.items || []) {
-        videoDetails.set(video.id, {
-          duration: video.contentDetails?.duration || '',
-          categoryId: String(video.snippet?.categoryId || ''),
-          description: String(video.snippet?.description || '').slice(0, 4000),
-          tags: Array.isArray(video.snippet?.tags) ? video.snippet.tags.slice(0, 30).join(' ') : ''
-        });
-      }
+      detailBatches.push(candidateIds.slice(index, index + 50));
     }
+    await Promise.all(detailBatches.map(async batch => {
+      try {
+        const response = await youtube.videos.list({
+          part: 'snippet,contentDetails',
+          id: batch.join(','),
+          maxResults: 50
+        });
+        for (const video of response.data.items || []) {
+          videoDetails.set(video.id, {
+            duration: video.contentDetails?.duration || '',
+            categoryId: String(video.snippet?.categoryId || ''),
+            description: String(video.snippet?.description || '').slice(0, 4000),
+            tags: Array.isArray(video.snippet?.tags) ? video.snippet.tags.slice(0, 30).join(' ') : ''
+          });
+        }
+      } catch (error) {
+        console.warn('Jam video details batch failed:', error.message);
+      }
+    }));
     const parseDuration = duration => {
       const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration || '');
       if (!match) return 0;
