@@ -139,6 +139,24 @@
       emit('queuechange', { action: 'dequeue', track: item });
       return played;
     },
+    async next() {
+      if (!current) return this.playNext();
+      const adapter = adapters.get(current.source);
+      if (!adapter || typeof adapter.next !== 'function') throw new Error('Next is not supported for source: ' + current.source);
+      return adapter.next();
+    },
+    async previous() {
+      if (!current) return null;
+      const adapter = adapters.get(current.source);
+      if (!adapter || typeof adapter.previous !== 'function') throw new Error('Previous is not supported for source: ' + current.source);
+      return adapter.previous();
+    },
+    async shuffle() {
+      if (!current) return false;
+      const adapter = adapters.get(current.source);
+      if (!adapter || typeof adapter.shuffle !== 'function') throw new Error('Shuffle is not supported for source: ' + current.source);
+      return adapter.shuffle();
+    },
     async toggle() {
       if (!current) return this.playNext();
       const adapter = adapters.get(current.source);
