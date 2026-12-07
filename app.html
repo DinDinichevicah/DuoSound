@@ -43,7 +43,17 @@
     .app{grid-template-rows:minmax(0,1fr)!important}.playerbar,body.has-track .playerbar{display:none!important}
     @media(min-width:761px){aside{grid-row:1/2}}
     @media(max-width:760px){.app{grid-template-rows:minmax(0,1fr) 58px!important}}
-  </style>
+  /* Compact navigation and player chrome on narrow Android screens */
+    @media(max-width:430px){
+      aside{padding:3px 6px!important}
+      .nav{gap:1px!important}
+      .nav button{padding:3px 1px!important;font-size:9px!important;gap:1px!important}
+      .nav .ico svg{width:18px;height:18px}
+      .topbar{height:44px!important;padding:0 10px!important}
+      .section-name{font-size:14px}
+      .playerbar{padding:6px 9px!important}
+    }
+    </style>
 </head>
 <body>
   <div class="app">
