@@ -527,9 +527,9 @@
         setTimeout(flushYoutubeOutbox, 10000);
       }finally{youtubeOutboxBusy=false;}
     }
-    function submitYoutubeSession(session, finished = false) {
+    function submitYoutubeSession(session, finished = false, allowShortSkip = false) {
       if (!session || session.reported || session.reporting) return;
-      if (session.seconds < 30 && !finished) return;
+      if (session.seconds < (allowShortSkip ? 8 : 30) && !finished) return;
       const eventId=session.eventId||(session.eventId=(window.crypto&&crypto.randomUUID?crypto.randomUUID():'yt-'+Date.now()+'-'+Math.random().toString(36).slice(2)));
       const item={
         event_id:eventId,
@@ -557,7 +557,7 @@
         session.seconds += (Date.now() - session.playingSince) / 1000;
         session.playingSince = 0;
       }
-      submitYoutubeSession(session, finished);
+      submitYoutubeSession(session, finished, !finished);
     }
     // Android/Chrome lock-screen integration via the Media Session API.
     // The browser owns background-audio policy; these handlers expose metadata and controls.
