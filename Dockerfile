@@ -6,7 +6,8 @@ RUN npm install --omit=dev
 
 COPY stats-server/ ./
 RUN mkdir -p public
-COPY index.html youtube.html forest3d.html app.html music-core.js ./public/
+COPY index.html youtube.html forest3d.html app.html music-core.js manifest.webmanifest sw.js ./public/
+COPY icons/ ./public/icons/
 RUN node scripts/copy-three.mjs
 
 ENV NODE_ENV=production
