@@ -43,7 +43,17 @@
     .app{grid-template-rows:minmax(0,1fr)!important}.playerbar,body.has-track .playerbar{display:none!important}
     @media(min-width:761px){aside{grid-row:1/2}}
     @media(max-width:760px){.app{grid-template-rows:minmax(0,1fr) 58px!important}}
-  </style>
+  /* Compact navigation and player chrome on narrow Android screens */
+    @media(max-width:430px){
+      aside{padding:3px 6px!important}
+      .nav{gap:1px!important}
+      .nav button{padding:3px 1px!important;font-size:9px!important;gap:1px!important}
+      .nav .ico svg{width:18px;height:18px}
+      .topbar{height:44px!important;padding:0 10px!important}
+      .section-name{font-size:14px}
+      .playerbar{padding:6px 9px!important}
+    }
+    </style>
 </head>
 <body>
   <div class="app">
@@ -227,7 +237,40 @@
       const toggleButton = document.getElementById('togglePlayback');
       let activeSource = null;
       let playbackState = 'paused';
-      let currentPosition=0,currentDuration=0,expandedQueue=[],viewedFriendForest=null;
+      let currentPosition=0,currentDuration=0,expandedQueue=[],viewedFriendForest=null,activeArtwork='';
+      function syncAndroidMediaSession(data = {}) {
+        if (!('mediaSession' in navigator) || !('MediaMetadata' in window)) return;
+        const id = String(data.id || '');
+        const artwork = data.artwork || (data.source === 'youtube' && /^[a-zA-Z0-9_-]{11}$/.test(id) ? 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg' : activeArtwork);
+        if (data.artwork) activeArtwork = data.artwork;
+        const artworkItems = artwork ? [
+          { src: artwork, sizes: '512x512', type: 'image/jpeg' },
+          ...(data.source === 'youtube' && id ? [{ src: 'https://i.ytimg.com/vi/' + id + '/maxresdefault.jpg', sizes: '1280x720', type: 'image/jpeg' }] : [])
+        ] : [];
+        try {
+          navigator.mediaSession.metadata = new MediaMetadata({
+            title: data.title || titleNode.textContent || 'DuoSound',
+            artist: data.artist || subtitleNode.textContent || 'DuoSound',
+            album: data.album || 'DuoSound',
+            artwork: artworkItems
+          });
+          navigator.mediaSession.playbackState = playbackState === 'playing' ? 'playing' : 'paused';
+          if (currentDuration > 0 && Number.isFinite(currentDuration)) {
+            navigator.mediaSession.setPositionState?.({ duration: currentDuration, playbackRate: 1, position: Math.min(currentPosition, currentDuration) });
+          }
+        } catch (_) {}
+      }
+      if ('mediaSession' in navigator) {
+        const actions = {
+          play: () => { if (playbackState !== 'playing') command('toggle'); },
+          pause: () => { if (playbackState === 'playing') command('toggle'); },
+          stop: () => { if (playbackState === 'playing') command('toggle'); },
+          nexttrack: () => command('next'),
+          previoustrack: () => command('previous'),
+          seekto: details => { if (Number.isFinite(details.seekTime)) sendTo(activeSource, { type: 'duosound:command', action: 'seek:' + details.seekTime }); }
+        };
+        Object.entries(actions).forEach(([action, handler]) => { try { navigator.mediaSession.setActionHandler(action, handler); } catch (_) {} });
+      }
       const playerModal=document.getElementById('playerModal'),treeModal=document.getElementById('treeModal');
       function showPlayer(){playerModal.classList.add('open');playerModal.setAttribute('aria-hidden','false');}
       function hidePlayer(){playerModal.classList.remove('open');playerModal.setAttribute('aria-hidden','true');}
@@ -312,6 +355,8 @@
           playbackState='playing';
           titleNode.textContent=data.title||'Без названия';
           subtitleNode.textContent=data.artist||(data.source==='local'?'Локальный файл':'YouTube');
+          activeArtwork=data.artwork||'';
+          syncAndroidMediaSession(data);
           hintNode.textContent='Воспроизведение';
           updateToggle();
           pauseOther(data.source);
@@ -328,11 +373,13 @@
           playbackState=data.state==='playing'?'playing':'paused';
           hintNode.textContent=playbackState==='playing'?'Воспроизведение':'Пауза';
           updateToggle();
+          if ('mediaSession' in navigator) { try { navigator.mediaSession.playbackState=playbackState; } catch (_) {} }
           if(musicCore)musicCore.setPlaybackState(playbackState,{source:data.source});
         }
         if(data.type==='duosound:progress'&&data.source===activeSource){
           currentPosition=Number(data.position)||0;currentDuration=Number(data.duration)||0;
           if(musicCore)musicCore.updateProgress(data.position,data.duration);
+          if ('mediaSession' in navigator && currentDuration > 0) { try { navigator.mediaSession.setPositionState?.({ duration: currentDuration, playbackRate: 1, position: Math.min(currentPosition, currentDuration) }); } catch (_) {} }
           if(data.duration)hintNode.textContent=Math.floor(data.position)+' / '+Math.floor(data.duration)+' сек';
           document.getElementById('playerSeek').value=currentDuration?Math.round(currentPosition/currentDuration*1000):0;
         }

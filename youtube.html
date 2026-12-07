@@ -134,7 +134,19 @@
     }
     /* YouTube sets a fixed height=390 on its iframe; let the aspect ratio decide instead */
     .video,iframe.video{height:auto!important;min-height:0!important}
-  </style>
+  /* Smaller touch targets and denser layout in the Android shell */
+    @media(max-width:700px){
+      body.embed main{padding:9px 10px calc(12px + env(safe-area-inset-bottom))}
+      body.embed .urlbar{margin:0 0 12px;gap:6px}
+      body.embed .urlbar input{padding:11px 12px;border-radius:11px}
+      body.embed .urlbar button{padding:9px 12px;min-height:42px}
+      body.embed .player-wrap{gap:10px}
+      body.embed .player-tabs{margin:8px 0}
+      body.embed .now h2{font-size:17px;margin:6px 0}
+      body.embed .player-wrap>div:last-child{padding:12px;border-radius:13px}
+      body.embed .player-actions button{min-height:40px;padding:8px}
+    }
+    </style>
 </head>
 <body><script>if(new URLSearchParams(location.search).get("embed")==="1")document.body.classList.add("embed");</script>
   <header class="top">

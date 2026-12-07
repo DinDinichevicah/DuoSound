@@ -1061,19 +1061,37 @@ function animateAtmosphere(t) {
 }
 
 const clock = new THREE.Clock();
-let frameN = 0;
-function loop() {
-  requestAnimationFrame(loop);
-  const dt = Math.min(0.1, clock.getDelta());
-  moveCamera(dt);
-  stepFly(performance.now());
-  controls.update();
-  animatePoints(clock.elapsedTime);
-  animateAtmosphere(clock.elapsedTime);
-  if (frameN++ % 20 === 0) updateLOD();
-  if (composer) composer.render(); else renderer.render(scene, camera);
+let frameN = 0, forestFrame = 0, forestInViewport = true, forestVisible = false, lastForestRender = 0;
+function syncForestActivity() {
+  forestVisible = forestInViewport && !document.hidden;
+  if (forestVisible && !forestFrame) forestFrame = requestAnimationFrame(loop);
+  if (!forestVisible && forestFrame) { cancelAnimationFrame(forestFrame); forestFrame = 0; }
 }
-loop();
+function setForestActive(active) {
+  forestInViewport = Boolean(active);
+  syncForestActivity();
+}
+function loop(now) {
+  forestFrame = 0;
+  if (!forestVisible || document.hidden) return;
+  if (now - lastForestRender >= 33) {
+    const dt = Math.min(0.1, clock.getDelta());
+    moveCamera(dt);
+    stepFly(now);
+    controls.update();
+    animatePoints(clock.elapsedTime);
+    animateAtmosphere(clock.elapsedTime);
+    if (frameN++ % 20 === 0) updateLOD();
+    if (composer) composer.render(); else renderer.render(scene, camera);
+    lastForestRender = now;
+  }
+  forestFrame = requestAnimationFrame(loop);
+}
+document.addEventListener('visibilitychange', syncForestActivity);
+if ('IntersectionObserver' in window) {
+  const forestObserver = new IntersectionObserver(entries => setForestActive(entries.some(entry => entry.isIntersecting)), { threshold: 0.01 });
+  forestObserver.observe(renderer.domElement);
+} else setForestActive(true);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
