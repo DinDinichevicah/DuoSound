@@ -304,9 +304,28 @@
       document.getElementById('nextTrack').addEventListener('click',()=>command('next'));
       document.getElementById('previousTrack').addEventListener('click',()=>command('previous'));
       const hintNode = document.getElementById('playbackHint');
+      const pendingFrameMessages = { local: [], youtube: [] };
+      function flushFrameMessages(source) {
+        const frame = source === 'local' ? musicFrame : youtubeFrame;
+        if (!frame || !frame.contentWindow || frame.dataset.ready !== '1') return;
+        const pending = pendingFrameMessages[source];
+        while (pending.length) frame.contentWindow.postMessage(pending.shift(), location.origin);
+      }
+      [ ['local', musicFrame], ['youtube', youtubeFrame] ].forEach(([source, frame]) => {
+        frame.addEventListener('load', () => {
+          frame.dataset.ready = '1';
+          flushFrameMessages(source);
+        });
+      });
       function sendTo(source, message) {
         const frame = source === 'local' ? musicFrame : youtubeFrame;
-        if (frame && frame.contentWindow) frame.contentWindow.postMessage(message, location.origin);
+        if (!frame || !frame.contentWindow) return;
+        if (frame.dataset.ready !== '1') {
+          pendingFrameMessages[source].push(message);
+          if (!frame.dataset.loaded) activate(source);
+          return;
+        }
+        frame.contentWindow.postMessage(message, location.origin);
       }
       function pauseOther(source) {
         sendTo(source === 'local' ? 'youtube' : 'local', { type: 'duosound:pause', source });
