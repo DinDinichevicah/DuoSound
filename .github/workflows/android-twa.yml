@@ -108,7 +108,8 @@ jobs:
         env:
           BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
           BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
-        run: bubblewrap build --manifest=android/twa-manifest.json
+        working-directory: android   # путь к ключу в настройках считается от папки запуска
+        run: bubblewrap build --manifest=./twa-manifest.json
 
       - name: Show signing fingerprint
         env:
