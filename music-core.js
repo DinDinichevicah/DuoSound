@@ -38,7 +38,7 @@
       artwork: String(track.artwork || ''),
       duration: Number.isFinite(Number(track.duration)) ? Math.max(0, Number(track.duration)) : 0,
       url: String(track.url || ''),
-      metadata: track.metadata && typeof track.metadata === 'object' ? { ...track.metadata } : {}
+      metadata: Object.freeze(track.metadata && typeof track.metadata === 'object' ? { ...track.metadata } : {})
     });
   }
 
@@ -107,15 +107,30 @@
       emit('play', { track: item });
       return item;
     },
+    syncTrack(track, nextState = 'playing') {
+      if (!['playing', 'paused', 'buffering', 'ended', 'error'].includes(nextState)) {
+        throw new TypeError('Invalid playback state: ' + nextState);
+      }
+      const item = normalizeTrack(track);
+      current = item;
+      position = 0;
+      duration = item.duration || 0;
+      state = nextState;
+      emit('trackchange', { track: item, external: true });
+      emit(nextState, { track: item, external: true });
+      return getSnapshot();
+    },
     async playNext() {
-      const item = queue.shift();
+      const item = queue[0];
       if (!item) {
         state = 'paused';
         emit('queueempty');
         return null;
       }
+      const played = await this.playTrack(item);
+      queue.shift();
       emit('queuechange', { action: 'dequeue', track: item });
-      return this.playTrack(item);
+      return played;
     },
     async toggle() {
       if (!current) return this.playNext();
