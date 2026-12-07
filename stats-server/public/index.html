@@ -1282,19 +1282,28 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
     document.getElementById('playAllLocal').addEventListener('click', () => {
       playOrder = files.map((_, i) => i); orderPosition = -1; playNextLocal();
     });
-    document.getElementById('shuffleLocal').addEventListener('click', shuffleLocal);
+    document.getElementById('shuffleLocal').addEventListener('click', () => requestTransport('shuffle', shuffleLocal));
     document.getElementById('clearLocal').addEventListener('click', () => {
       clearLocalFiles().catch(error => { document.getElementById('libraryStatus').textContent = error.message; });
     });
     document.getElementById('searchTracks').addEventListener('input', render);
     restoreLocalFiles();
+    function requestTransport(action, fallback) {
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'duosound:request-command', source: 'local', action }, location.origin);
+      } else if (typeof fallback === 'function') {
+        fallback();
+      }
+    }
     document.getElementById('togglePlayback').addEventListener('click', async () => {
-      if (current < 0 && files.length) { play(0); return; }
-      if (player.paused) { await setupVisualizer(); player.play().catch(() => {}); }
-      else player.pause();
+      requestTransport('toggle', async () => {
+        if (current < 0 && files.length) { play(0); return; }
+        if (player.paused) { await setupVisualizer(); player.play().catch(() => {}); }
+        else player.pause();
+      });
     });
-    document.getElementById('previousTrack').addEventListener('click', playPreviousLocal);
-    document.getElementById('nextTrack').addEventListener('click', playNextLocal);
+    document.getElementById('previousTrack').addEventListener('click', () => requestTransport('previous', playPreviousLocal));
+    document.getElementById('nextTrack').addEventListener('click', () => requestTransport('next', playNextLocal));
     document.getElementById('seekLocal').addEventListener('input', event => {
       if (Number.isFinite(player.duration)) player.currentTime = Number(event.target.value)/1000*player.duration;
     });
@@ -1327,11 +1336,16 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
     window.addEventListener('message', (event) => {
       if (event.origin !== location.origin || !event.data) return;
       if (event.data.type === 'duosound:pause' && event.data.source !== 'local') player.pause();
+      if (event.data.type === 'duosound:play-track' && typeof event.data.id === 'string') {
+        const index = files.findIndex(file => localFileId(file) === event.data.id);
+        if (index >= 0) play(index);
+      }
       if (event.data.type === 'duosound:command') {
         const action = event.data.action;
         if (action === 'toggle') { if (player.paused) player.play().catch(() => {}); else player.pause(); }
         if (action === 'pause') player.pause();
         if (action === 'play') player.play().catch(() => {});
+        if (action === 'shuffle') shuffleLocal();
         if (action === 'next') playNextLocal();
         if (action === 'previous') playPreviousLocal();
         if (typeof action === 'string' && action.startsWith('seek:')) { const seconds=Number(action.slice(5)); if(Number.isFinite(seconds)) player.currentTime=Math.max(0,Math.min(seconds,player.duration||seconds)); }
