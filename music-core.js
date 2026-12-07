@@ -19,8 +19,10 @@
 
   function emit(type, detail = {}) {
     const event = Object.freeze({ type, detail, snapshot: getSnapshot() });
-    (listeners.get(type) || []).slice().forEach((fn) => fn(event));
-    (listeners.get('*') || []).slice().forEach((fn) => fn(event));
+    const byType = listeners.get(type);
+    if (byType) [...byType].forEach((fn) => fn(event));
+    const all = listeners.get('*');
+    if (all) [...all].forEach((fn) => fn(event));
   }
 
   function normalizeTrack(track) {

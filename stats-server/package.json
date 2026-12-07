@@ -8,6 +8,7 @@
     "vendor:three": "node scripts/copy-three.mjs",
     "shots": "node scripts/forest-shots.mjs",
     "test:forest": "node --test test/forest-tooling.test.mjs",
+    "test:music-core": "node --test test/music-core.test.mjs",
     "test:server": "node --check server.js",
     "test:html": "node scripts/check-html-scripts.mjs"
   },

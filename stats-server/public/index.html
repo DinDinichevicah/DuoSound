@@ -94,7 +94,10 @@
     const moods = JSON.parse(localStorage.getItem('duoMoods') || '{}');
     let forestReady = false;
     let activeForestTrack = null;
-    function sendForest(msg) { if (forestReady) forestFrame.contentWindow.postMessage(msg, '*'); }
+    function sendForest(msg) {
+      if (!forestReady) return;
+      try { forestFrame.contentWindow.postMessage(msg, '*'); } catch (_) {}
+    }
     function sendAll() {
       sendForest({ type: 'bulk', items: Object.keys(counts).map(n => ({ name: n, plays: counts[n] || 0, mood: moods[n] || 'energetic' })) });
       if (activeForestTrack) {
@@ -110,7 +113,9 @@
           const title = String(e.data.title || '').trim();
           const name = e.data.source === 'youtube' && e.data.artist ? title + ' — ' + e.data.artist : title;
           if (name) {
-            activeForestTrack = { type: 'now-playing', name, plays: counts[name] || 0, mood: moods[name] || 'energetic' };
+            const plays = counts[name] || 0;
+            sendForest({ type: 'upsert', name, plays, mood: moods[name] || 'energetic' });
+            activeForestTrack = { type: 'now-playing', name, plays, mood: moods[name] || 'energetic' };
             sendForest(activeForestTrack);
           }
           return;
@@ -853,6 +858,9 @@
     }
     window.addEventListener('online', flushStatsOutbox);
     flushStatsOutbox();
+    // Реальные прослушивания (в том числе YouTube) загружаются в лес при старте,
+    // чтобы дерево того, что уже слушали, сразу росла с верным числом прослушиваний.
+    loadCounts();
 
     // Сохраняет названия песен на сервере и сразу добавляет их в лес
     async function registerTracks(names) {

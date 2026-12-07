@@ -36,8 +36,8 @@ test('forest preserves the core growth contract and uses local Three.js', () => 
     'const MAX_PARTICLES = 1000',
     'const MAX_FIREFLIES = 500',
     'const MAX_LIANAS = 100',
-    'const HEIGHT_PER_PLAY = 0.045',
-    'const SMALL_FROM = 30',
+    'const MIN_HEIGHT = 1.2',
+    'const HEIGHT_RANGE = 24',
     "d.type === 'bulk'",
     "d.type === 'upsert'",
     "d.type === 'now-playing'"
@@ -127,7 +127,47 @@ test('YouTube restores page, tab, playlist and queue per browser tab', () => {
   assert.ok(youtube.includes('duosound.youtube.player-tab.v1'));
   assert.ok(youtube.includes('duosound.youtube.playback.v1'));
   assert.ok(youtube.includes('duosound.youtube.playlist-id.v1'));
-  assert.ok(youtube.includes('sessionStorage.setItem(PAGE_STATE_KEY,page)'));
+  assert.ok(youtube.includes('writeSaved(PAGE_STATE_KEY,page)'));
   assert.ok(youtube.indexOf('id="musicChannelsGrid"') < youtube.indexOf('id="subscriptionsGrid"'));
   assert.ok(youtube.includes("$(k+'Panel')?.classList.toggle"));
+});
+
+test('YouTube скроббл фиксируется на сервере и извещает музыкальный лес', () => {
+  // Плеер шлёт в оболочку событие начала трека и остановки через одну точку отправки.
+  assert.ok(youtube.includes("postToParent({ type: 'duosound:track', source: 'youtube'"));
+  assert.ok(youtube.includes("postToParent({ type: 'duosound:state', source: 'youtube', state: 'paused' });"));
+  // Успешный скроббл (≥30 сек) уведомляет оболочку, а оболочка — лес.
+  assert.ok(youtube.includes("postToParent({type:'duosound:stats-updated',source:'youtube'}"));
+  assert.ok(appShell.includes("data.type==='duosound:stats-updated'||data.type==='duosound:track'"));
+  assert.ok(appShell.includes('forest.contentWindow.postMessage(data,location.origin)'));
+  // Сервер считает прослушивание только после 30-секундного порога и привязывает к видео.
+  assert.ok(server.includes('const counted = seconds >= 30;'));
+  assert.ok(server.includes('COUNT(*) FILTER (WHERE seconds_played >= 30)'));
+  assert.ok(server.includes('youtube_video_id'));
+  // Лес принимает реальные данные по треку: создание/обновление дерева и подсветка сейчас играющего.
+  assert.ok(indexPage.includes("type: 'upsert'"));
+  assert.ok(indexPage.includes("counts[name] || 0"));
+  assert.ok(source.includes("d.type === 'upsert'"));
+  assert.ok(source.includes("d.type === 'now-playing'"));
+  // Только реальные метаданные YouTube: id, название, канал, обложка — без выдуманных аудиопризнаков.
+  assert.ok(youtube.includes("' — '+(session.channel||'YouTube')"));
+  assert.ok(youtube.includes('i.ytimg.com/vi/'));
+  assert.ok(!server.includes('seconds_listened'));
+});
+
+test('Единый поток музыкальных событий: плеер → оболочка → лес, без дублирования архитектуры', () => {
+  // Оба источника говорят оболочке на одном языке; оболочка пересылает лесу без зависания на источнике.
+  assert.ok(youtube.includes("postToParent({type:'duosound:queue',items:youtubeQueue.slice(0,50)"));
+  assert.ok(indexPage.includes("source: 'local', state: 'playing'"));
+  assert.ok(indexPage.includes("source: 'local', state: 'paused'"));
+  assert.ok(indexPage.includes("source: 'local', position: player.currentTime || 0"));
+  assert.ok(appShell.includes('sendTo('));
+  assert.ok(appShell.includes('activeSource'));
+  // Плеер, подписки, музыкальные подписки, плейлисты, очередь и перемешивание остаются на своих местах.
+  assert.ok(youtube.includes('id="youtubeQueue"'));
+  assert.ok(youtube.includes('id="musicChannelsGrid"'));
+  assert.ok(youtube.includes("function playPlaylist(playlistId)"));
+  assert.ok(youtube.includes('shuffleVideos'));
+  assert.ok(appShell.includes('/youtube.html?embed=1'));
+  assert.ok(appShell.includes('body.has-track .playerbar'));
 });

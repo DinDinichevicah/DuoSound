@@ -485,6 +485,11 @@
     let youtubeApiTimeout = null;
     const YOUTUBE_OUTBOX_KEY = 'duosound.youtube.play-outbox.v1';
     let youtubeOutboxBusy = false;
+    // Единая точка отправки событий плеера в оболочку DuoSound (и через неё — в музыкальный лес).
+    // Все источники используют один набор типов событий: duosound:track, duosound:state, duosound:queue, duosound:stats-updated.
+    function postToParent(message) {
+      try { window.parent.postMessage(message, location.origin); } catch (error) { diag('POST_TO_PARENT_ERROR', {type: message.type, error: String(error)}); }
+    }
     function readYoutubeOutbox(){
       try{
         const value=JSON.parse(localStorage.getItem(YOUTUBE_OUTBOX_KEY)||'[]');
@@ -519,7 +524,7 @@
             youtubeSession.reported=true;
             youtubeSession.reporting=false;
           }
-          window.parent.postMessage({type:'duosound:stats-updated',source:'youtube'},location.origin);
+          postToParent({type:'duosound:stats-updated',source:'youtube'});
           status('Прослушивание сохранено: '+item.track+' · '+item.seconds_played+' сек.');
         }
       }catch(error){
@@ -614,7 +619,7 @@
       window.__duoYTPlaying = true;
       syncMediaSession(video);
       diag('TRACK_PLAYING_POSTED_TO_PARENT', {id, title:youtubeSession.title, channel:youtubeSession.channel});
-      window.parent.postMessage({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' }, location.origin);
+      postToParent({ type: 'duosound:track', source: 'youtube', id, title: youtubeSession.title, artist: youtubeSession.channel, state: 'playing' });
     }
     function onYoutubeStateChange(event) {
       if (event.data === YT.PlayerState.PLAYING) {
@@ -637,12 +642,12 @@
         }
         window.__duoYTPlaying = false;
         setMediaPlaybackState('paused');
-        window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
+        postToParent({ type: 'duosound:state', source: 'youtube', state: 'paused' });
       } else if (event.data === YT.PlayerState.ENDED) {
         finishYoutubeSession(true);
         window.__duoYTPlaying = false;
         setMediaPlaybackState('paused');
-        window.parent.postMessage({ type: 'duosound:state', source: 'youtube', state: 'paused' }, location.origin);
+        postToParent({ type: 'duosound:state', source: 'youtube', state: 'paused' });
         playNextQueuedVideo();
       }
     }
@@ -765,7 +770,7 @@
       pendingYoutubeAction = null;
       try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
     }
-    function publishQueue(){persistPlayback();window.parent.postMessage({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId},location.origin);renderQueue();try{syncVideoSide();}catch(_){}}
+    function publishQueue(){persistPlayback();postToParent({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId});renderQueue();try{syncVideoSide();}catch(_){}}
     // DuoSound owns queue progression so one unembeddable item cannot stall a playlist.
     function playQueueIndex(index){
       if(!Number.isInteger(index)||index<0||index>=youtubeQueue.length)return false;
