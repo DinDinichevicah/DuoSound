@@ -95,7 +95,7 @@
 <body>
   <h1>DuoSound</h1>
   <p><a href="youtube.html" style="color:#ffb86b;font-weight:bold">Открыть YouTube-плеер →</a></p>
-  <div class="local-card">
+  <div id="localPlayerSection" class="local-card">
     <h2>Локальные файлы</h2>
     <p>Выберите песни с устройства (можно несколько сразу). Каждое прослушивание (≥30 сек) выращивает дерево в лесу.</p>
     <input type="file" id="picker" accept="audio/*,.flac" multiple>
@@ -136,6 +136,7 @@
     const sectionMode = new URLSearchParams(location.search).get('section');
     if (sectionMode === 'forest') {
       ['picker','list','track','player','editName','editPlays','editMood','savePlays','resetKey','log','info'].forEach(id => { const el=document.getElementById(id); if(el) el.style.display='none'; });
+      document.getElementById('localPlayerSection')?.style.setProperty('display','none');
       document.querySelectorAll('body > p').forEach(el => el.style.display='none');
       document.querySelectorAll('body > h1').forEach(el => el.style.display='none');
       document.querySelector('.zoom')?.style.setProperty('display','none');
@@ -146,6 +147,9 @@
       document.querySelector('.zoom')?.style.setProperty('display','none');
       document.querySelectorAll('body > p').forEach(el => { if (!el.textContent.includes('Выберите FLAC')) el.style.display='none'; });
       document.querySelectorAll('body > h1').forEach(el => el.style.display='none');
+    } else {
+      // На главной странице локальный плеер не показывается — он в отдельной вкладке «Библиотека».
+      document.getElementById('localPlayerSection')?.style.setProperty('display','none');
     }
     let FW = 720, FH = 480;               // размер окна леса на экране (меняется в полноэкранном режиме)
     const WORLD_W = 2400, WORLD_H = 1600; // размер всего леса
