@@ -1179,6 +1179,7 @@ $('add').onclick = () => {
 
 // ================= СВЯЗЬ С ОСНОВНЫМ САЙТОМ =================
 const embed = new URLSearchParams(location.search).has('embed');
+if (embed) controls.enabled = false;
 if (embed) $('ui').style.display = 'none';
 window.addEventListener('message', (e) => {
   if (e.source !== parent || e.origin !== location.origin) return;
@@ -1258,7 +1259,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 addEventListener('pointerup', () => {
   if (!hold) return;
   clearInterval(hold.timer);
-  const h = hold; hold = null; controls.enabled = true;
+  const h = hold; hold = null; controls.enabled = !embed;
   if (h.remote) { controls.enabled = true; window.parent.postMessage({ type: 'duosound:tree-select', name: h.name, plays: h.startPlays, remote: remoteForestMode }, location.origin); return; }
   if (h.plays === h.startPlays && performance.now() - h.start < 300) {
     window.parent.postMessage({ type: 'duosound:tree-select', name: h.name, plays: h.startPlays, remote: remoteForestMode }, location.origin);
