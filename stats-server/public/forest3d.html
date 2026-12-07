@@ -505,8 +505,10 @@ function buildTree(name, plays, mood) {
   leafGeom.computeVertexNormals();
 
   const group = new THREE.Group();
-  group.add(new THREE.Mesh(geom, MAT));
-  group.add(new THREE.Mesh(leafGeom, LEAF_MAT));
+  for (const m of [new THREE.Mesh(geom, MAT), new THREE.Mesh(leafGeom, LEAF_MAT)]) {
+    m.castShadow = true; m.receiveShadow = true;   // ствол и крона отбрасывают тень и сами затеняются
+    group.add(m);
+  }
   const clumpList = CL; CL = null;
   const leaves = SMALL_LEAVES ? leafCloud(clumpList, Math.min(MAX_LEAVES, nB * LEAVES_PER_BRANCH), seed, 0.2 + 0.12 * sz, H) : null;
   if (leaves) group.add(leaves);
@@ -554,6 +556,8 @@ camera.position.set(0, 30, 60);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;                 // тени от деревьев
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;  // мягкие края теней
 document.body.appendChild(renderer.domElement);
 
 // ================= СУМЕРЕЧНОЕ НЕБО =================
@@ -664,14 +668,19 @@ controls.autoRotateSpeed = 0.6;
 controls.listenToKeyEvents(window);     // стрелки двигают лес
 controls.update();
 
-scene.add(new THREE.HemisphereLight(0xc9d9ff, 0x183a36, 0.88));
-const sun = new THREE.DirectionalLight(0xe4ddff, 0.82);
-sun.position.set(20, 40, 20);
+scene.add(new THREE.HemisphereLight(0xb9cbf5, 0x1b3a35, 0.6));   // мягкий общий свет, теперь слабее, чтобы тени были видны
+const sun = new THREE.DirectionalLight(0xffc98f, 1.55);          // тёплое низкое солнце, как на закате
+sun.position.set(-40, 28, 25);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.06;
 scene.add(sun);
 const moonLight = new THREE.DirectionalLight(0x9eb9ed, 0.48);
 moonLight.position.copy(moon.position);
 scene.add(moonLight);
-const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshStandardMaterial({ color: 0x172f2b, roughness: 1 }));
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 48), new THREE.MeshStandardMaterial({ color: 0x24443b, roughness: 1 }));
+ground.receiveShadow = true;
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
 
@@ -828,6 +837,11 @@ function layout() {
   // земля и туман растут вместе с лесом
   const k = Math.max(1, (R + 20) / 60);
   ground.scale.set(k, k, 1);
+  // область теней растёт вместе с лесом, солнце остаётся сбоку и невысоко над горизонтом
+  const S = R + 25;
+  sun.position.set(-0.8 * S * 1.5, 0.55 * S * 1.5, 0.5 * S * 1.5);
+  Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: S * 5 });
+  sun.shadow.camera.updateProjectionMatrix();
   scene.fog.near = 80 * k; scene.fog.far = 220 * k;
 }
 
