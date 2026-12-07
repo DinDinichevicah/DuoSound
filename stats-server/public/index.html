@@ -90,19 +90,59 @@
     #list li .play-btn:focus-visible { outline: 2px solid #ffb86b; outline-offset: 2px; }
     audio { width: 100%; margin: 12px 0; }
     .local-hint { text-align: center; font-size: 0.85em; color: #a9a2b7; margin: 6px 0 0; }
+
+    /* DuoSound local library refresh */
+    body{min-height:100%;margin:0;padding:clamp(14px,3vw,34px);background:radial-gradient(ellipse at 80% 0%,#493321 0,transparent 42%),linear-gradient(145deg,#17140f,#201710 60%,#15130f);color:#f7f0e7;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif}
+    #localPlayerSection{max-width:1040px;margin:0 auto;padding:clamp(18px,3vw,30px);border:1px solid #594331;border-radius:24px;background:linear-gradient(145deg,#2a211aee,#1c1916f5);box-shadow:0 24px 80px #0006}
+    .library-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:22px}
+    .library-kicker{display:block;color:#d9a66f;font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px}
+    .library-head h2{font-size:clamp(25px,4vw,36px);letter-spacing:-1px;margin:0 0 7px;color:#fff2df}
+    .library-head p{margin:0;color:#b8a999;max-width:620px;line-height:1.6}
+    .library-count{white-space:nowrap;border:1px solid #66503b;border-radius:999px;padding:8px 13px;color:#e9c99f;background:#35291f;font-size:12px;font-weight:700}
+    .library-drop{display:flex;align-items:center;gap:14px;padding:18px;border:1px dashed #9a7048;border-radius:16px;background:#30241b;cursor:pointer;transition:.2s}
+    .library-drop:hover{border-color:#f2b978;background:#3a2a1d}
+    .library-drop-icon{width:46px;height:46px;display:grid;place-items:center;flex:none;border-radius:14px;background:#4b3524;color:#ffc47e;font-size:24px}
+    .library-drop strong{display:block;color:#ffdfb8;font-size:14px}.library-drop small{display:block;color:#b9a896;margin-top:3px}
+    #picker{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+    .library-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:16px 0}
+    .library-actions button{border:1px solid #624a35;border-radius:11px;padding:10px 14px;background:#34271d;color:#f6e8d7;font-weight:700}
+    .library-actions button.primary{background:#e5ad70;color:#24180e;border-color:#e5ad70}
+    .library-actions button:disabled{opacity:.4;cursor:not-allowed}
+    #searchTracks{flex:1;min-width:180px;padding:10px 13px;border:1px solid #574333;border-radius:11px;background:#191613;color:#fff;font:inherit}
+    #libraryStatus{min-height:20px;color:#bba995;font-size:12px;margin:0 0 8px}
+    #track{margin:18px 0 8px;text-align:left;font-size:16px;font-weight:750;color:#ffe2bd;overflow-wrap:anywhere}
+    #player{display:block;width:100%;margin:0 0 18px;accent-color:#e5ad70}
+    #list{max-height:min(46vh,460px);overflow:auto;border:1px solid #49392c;border-radius:14px;background:#171411;padding:0;margin:0;list-style:none}
+    #list li{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #30271f;color:#f0e4d6;cursor:pointer;transition:background .15s}
+    #list li:last-child{border-bottom:0}#list li:hover{background:#2b2119}#list li.active{background:#3b2a1b;color:#ffd09a}
+    #list li .track-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #list li .track-detail{color:#9e8e7e;font-size:11px;white-space:nowrap}
+    #list li .play-btn{width:34px;height:34px;flex:none;border:1px solid #725236;border-radius:10px;background:#49331f;color:#ffd09a}
+    .local-hint{text-align:left;color:#a99988;margin:14px 0 0;font-size:12px;line-height:1.5}
+    @media(max-width:560px){body{padding:10px}.library-head{display:block}.library-count{display:inline-block;margin-top:14px}.library-drop{padding:13px}.library-actions button{flex:1}.library-actions #searchTracks{flex-basis:100%}#list li{padding:10px}.track-detail{display:none}}
   </style>
 </head>
 <body>
   <h1>DuoSound</h1>
   <p><a href="youtube.html" style="color:#ffb86b;font-weight:bold">Открыть YouTube-плеер →</a></p>
   <div id="localPlayerSection" class="local-card">
-    <h2>Локальные файлы</h2>
-    <p>Выберите песни с устройства (можно несколько сразу). Каждое прослушивание (≥30 сек) выращивает дерево в лесу.</p>
+    <div class="library-head">
+      <div><span class="library-kicker">YOUR SOUND · LOCAL LIBRARY</span><h2>Твоя музыкальная полка</h2><p>Добавляй музыку с устройства, собирай очередь и возвращайся к своей библиотеке после перезагрузки. Файлы остаются в этом браузере и не загружаются на сервер.</p></div>
+      <span class="library-count" id="libraryCount">0 треков</span>
+    </div>
+    <label class="library-drop" for="picker"><span class="library-drop-icon">＋</span><span><strong>Добавить аудиофайлы</strong><small>Выбери один или несколько файлов · MP3, WAV, FLAC, M4A и другие форматы браузера</small></span></label>
     <input type="file" id="picker" accept="audio/*,.flac" multiple>
-    <ul id="list"></ul>
+    <div class="library-actions">
+      <button type="button" class="primary" id="playAllLocal" disabled>▶ Слушать всё</button>
+      <button type="button" id="shuffleLocal" disabled>🔀 Перемешать</button>
+      <button type="button" id="clearLocal" disabled>Очистить</button>
+      <input type="search" id="searchTracks" placeholder="Найти трек в библиотеке…" aria-label="Поиск по библиотеке">
+    </div>
+    <p id="libraryStatus" aria-live="polite">Файлы доступны только на этом устройстве.</p>
     <p id="track">Ничего не выбрано</p>
-    <audio id="player" controls></audio>
-    <p class="local-hint">После перезагрузки страницы выберите те же файлы ещё раз — дерево восстановится из ваших прослушиваний, не дублируясь.</p>
+    <audio id="player" controls preload="metadata"></audio>
+    <ul id="list" aria-label="Треки библиотеки"></ul>
+    <p class="local-hint">Прослушивание от 30 секунд засчитывается в статистику и выращивает дерево в твоём музыкальном лесу. Для восстановления файлов используется локальное хранилище браузера.</p>
   </div>
   <iframe id="forest3d" src="forest3d.html?embed=1" allow="fullscreen" allowfullscreen style="width:100%;height:70vh;min-height:420px;border:0;border-radius:12px"></iframe>
   <canvas id="forest" width="720" height="480" style="display:none"></canvas>
@@ -167,6 +207,75 @@
     let files = [];
     let current = -1;
     let currentName = null;
+    let playOrder = [];
+    let orderPosition = -1;
+    let currentObjectUrl = null;
+    const LOCAL_DB_NAME = 'duosound-local-library';
+    const LOCAL_DB_VERSION = 1;
+    function openLocalLibrary() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) { reject(new Error('Локальное хранилище недоступно в этом браузере.')); return; }
+        const request = indexedDB.open(LOCAL_DB_NAME, LOCAL_DB_VERSION);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains('tracks')) db.createObjectStore('tracks', { keyPath: 'id' });
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('Не удалось открыть библиотеку.'));
+      });
+    }
+    function localFileId(file) { return [file.name, file.size, file.lastModified].join('::'); }
+    async function saveLocalFiles(selected) {
+      if (!selected.length) return;
+      const db = await openLocalLibrary();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('tracks', 'readwrite');
+        const store = tx.objectStore('tracks');
+        selected.forEach(file => store.put({ id: localFileId(file), file, addedAt: Date.now() }));
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('Не удалось сохранить файлы.'));
+        tx.onabort = () => reject(tx.error || new Error('Сохранение отменено.'));
+      });
+      db.close();
+    }
+    async function restoreLocalFiles() {
+      try {
+        const db = await openLocalLibrary();
+        const records = await new Promise((resolve, reject) => {
+          const tx = db.transaction('tracks', 'readonly');
+          const request = tx.objectStore('tracks').getAll();
+          request.onsuccess = () => resolve(request.result || []);
+          request.onerror = () => reject(request.error);
+        });
+        db.close();
+        records.sort((a,b) => Number(a.addedAt||0)-Number(b.addedAt||0));
+        files = records.map(record => record.file).filter(file => file instanceof Blob);
+        render();
+        if (files.length) document.getElementById('libraryStatus').textContent = 'Восстановлено из этого браузера · файлы не отправляются на сервер.';
+      } catch (error) {
+        document.getElementById('libraryStatus').textContent = 'Не удалось восстановить библиотеку: ' + error.message + '. Добавь файлы ещё раз.';
+      }
+    }
+    async function clearLocalFiles() {
+      const db = await openLocalLibrary();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('tracks', 'readwrite');
+        tx.objectStore('tracks').clear();
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('Не удалось очистить библиотеку.'));
+      });
+      db.close();
+      finishCurrent(false);
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = null;
+      files = []; current = -1; currentName = null; playOrder = []; orderPosition = -1;
+      track.textContent = 'Ничего не выбрано';
+      document.getElementById('libraryStatus').textContent = 'Библиотека очищена на этом устройстве.';
+      render();
+    }
     let playStart = null;
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
@@ -201,9 +310,9 @@
           }
           return;
         }
-        if (e.data?.type === 'duosound:state' && e.data.state === 'paused') {
-          activeForestTrack = null;
-          sendForest({ type: 'now-playing', state: 'paused' });
+        if (e.data?.type === 'duosound:state' && ['playing','paused'].includes(e.data.state)) {
+          if (activeForestTrack) sendForest({ ...activeForestTrack, state: e.data.state });
+          else sendForest({ type: 'now-playing', state: e.data.state });
           return;
         }
       }
@@ -976,46 +1085,110 @@
       currentName = null;
     }
 
-    function play(index) {
+    function play(index, fromQueue = false) {
       if (index < 0 || index >= files.length) return;
+      if (!fromQueue) {
+        if (!playOrder.length) playOrder = files.map((_, i) => i);
+        const position = playOrder.indexOf(index);
+        if (position >= 0) orderPosition = position;
+        else { playOrder = files.map((_, i) => i); orderPosition = index; }
+      }
       finishCurrent(false);
       current = index;
-      player.src = URL.createObjectURL(files[index]);
+      player.pause();
+      if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+      currentObjectUrl = URL.createObjectURL(files[index]);
+      player.src = currentObjectUrl;
       track.textContent = files[index].name;
       currentName = files[index].name;
       playStart = new Date();
-      player.play().catch(() => {});
+      player.play().catch(error => { document.getElementById('libraryStatus').textContent = 'Не удалось воспроизвести файл: ' + error.message; });
       updateTree(currentName);
       render();
-      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: String(index) + ':' + files[index].name, title: files[index].name, artist: 'Локальный файл', state: 'playing' }, location.origin);
+      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: files[index].name, artist: 'Локальный файл', state: 'playing' }, location.origin);
+    }
+    function playNextLocal() {
+      if (orderPosition + 1 < playOrder.length) {
+        orderPosition += 1;
+        play(playOrder[orderPosition], true);
+      } else {
+        finishCurrent(true);
+        window.parent.postMessage({ type: 'duosound:state', source: 'local', state: 'ended' }, location.origin);
+      }
+    }
+    function playPreviousLocal() {
+      if (player.currentTime > 3) { player.currentTime = 0; return; }
+      if (orderPosition > 0) { orderPosition -= 1; play(playOrder[orderPosition], true); }
+      else if (current >= 0) player.currentTime = 0;
+    }
+    function shuffleLocal() {
+      playOrder = files.map((_, i) => i);
+      for (let i = playOrder.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [playOrder[i], playOrder[j]] = [playOrder[j], playOrder[i]];
+      }
+      orderPosition = -1;
+      playNextLocal();
+      document.getElementById('libraryStatus').textContent = 'Плейлист перемешан · ' + files.length + ' треков в очереди.';
     }
 
     function render() {
       list.innerHTML = '';
-      files.forEach((file, i) => {
+      const query = String(document.getElementById('searchTracks')?.value || '').trim().toLocaleLowerCase();
+      const visible = files.map((file, i) => ({ file, i })).filter(({file}) => !query || file.name.toLocaleLowerCase().includes(query));
+      visible.forEach(({file, i}) => {
         const li = document.createElement('li');
         if (i === current) li.classList.add('active');
         const name = document.createElement('span');
         name.className = 'track-name';
         name.textContent = file.name;
+        const detail = document.createElement('small');
+        detail.className = 'track-detail';
+        detail.textContent = file.size ? (file.size / 1048576).toFixed(1) + ' МБ' : '';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'play-btn';
         btn.setAttribute('aria-label', 'Играть ' + file.name);
-        btn.textContent = '▶';
+        btn.textContent = i === current && !player.paused ? 'Ⅱ' : '▶';
         btn.addEventListener('click', (event) => { event.stopPropagation(); play(i); });
-        li.appendChild(name);
-        li.appendChild(btn);
+        li.append(name, detail, btn);
         li.addEventListener('click', () => play(i));
         list.appendChild(li);
       });
+      const count = files.length;
+      document.getElementById('libraryCount').textContent = count + ' ' + (count === 1 ? 'трек' : count >= 2 && count <= 4 ? 'трека' : 'треков');
+      document.getElementById('playAllLocal').disabled = !count;
+      document.getElementById('shuffleLocal').disabled = !count;
+      document.getElementById('clearLocal').disabled = !count;
+      if (!visible.length) list.innerHTML = '<li style="justify-content:center;color:#a99988;cursor:default">' + (count ? 'По запросу ничего не найдено.' : 'Пока пусто · добавь первые треки выше.') + '</li>';
     }
 
-    picker.addEventListener('change', () => {
-      files = Array.from(picker.files);
-      registerTracks(files.map((f) => f.name));
-      if (files.length) play(0);
+    picker.addEventListener('change', async () => {
+      const selected = Array.from(picker.files || []);
+      if (!selected.length) return;
+      const known = new Set(files.map(localFileId));
+      const added = selected.filter(file => !known.has(localFileId(file)));
+      files.push(...added);
+      registerTracks(added.map(file => file.name));
+      try {
+        await saveLocalFiles(added);
+        document.getElementById('libraryStatus').textContent = added.length + ' новых файлов добавлено и сохранено локально.';
+      } catch (error) {
+        document.getElementById('libraryStatus').textContent = 'Файлы добавлены до закрытия вкладки, но не сохранены: ' + error.message;
+      }
+      picker.value = '';
+      render();
+      if (added.length && current < 0) play(0);
     });
+    document.getElementById('playAllLocal').addEventListener('click', () => {
+      playOrder = files.map((_, i) => i); orderPosition = -1; playNextLocal();
+    });
+    document.getElementById('shuffleLocal').addEventListener('click', shuffleLocal);
+    document.getElementById('clearLocal').addEventListener('click', () => {
+      clearLocalFiles().catch(error => { document.getElementById('libraryStatus').textContent = error.message; });
+    });
+    document.getElementById('searchTracks').addEventListener('input', render);
+    restoreLocalFiles();
 
     player.addEventListener('play', () => {
       if (current >= 0 && files[current]) window.parent.postMessage({ type: 'duosound:state', source: 'local', state: 'playing' }, location.origin);
@@ -1030,15 +1203,12 @@
         if (action === 'toggle') { if (player.paused) player.play().catch(() => {}); else player.pause(); }
         if (action === 'pause') player.pause();
         if (action === 'play') player.play().catch(() => {});
-        if (action === 'next' && current + 1 < files.length) play(current + 1);
-        if (action === 'previous' && current > 0) play(current - 1);
+        if (action === 'next') playNextLocal();
+        if (action === 'previous') playPreviousLocal();
         if (typeof action === 'string' && action.startsWith('seek:')) { const seconds=Number(action.slice(5)); if(Number.isFinite(seconds)) player.currentTime=Math.max(0,Math.min(seconds,player.duration||seconds)); }
       }
     });
-    player.addEventListener('ended', () => {
-      finishCurrent(true);
-      play(current + 1);
-    });
+    player.addEventListener('ended', () => playNextLocal());
 
     document.getElementById('resetKey').addEventListener('click', () => {
       localStorage.removeItem('duoKey');

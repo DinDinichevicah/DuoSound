@@ -37,7 +37,7 @@ The forest receives the normalized song identity, listening count, mood, and act
 
 ## Known persistence boundaries
 
-- Browser-selected local audio files are not uploaded to the server. Their filenames and listening events can be recorded, but the user must select the files again after a browser reload.
+- Local audio files are stored in the browser's IndexedDB library and are not uploaded to the server. They remain available after reload in the same browser profile; clearing browser site data or changing devices removes that local copy. Filenames and listening events can be recorded separately.
 - Browser-only presentation preferences such as camera/zoom and some legacy layout values remain local to the browser.
 - Listening statistics are currently shared by the single deployed DuoSound database, while YouTube account preferences are account-scoped.
 
