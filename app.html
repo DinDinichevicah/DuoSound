@@ -238,7 +238,17 @@
       document.getElementById('openTreeStats').addEventListener('click',()=>{treeModal.classList.remove('open');activate('insights');loadInsights();});
       document.getElementById('playTreeTrack').addEventListener('click',()=>{const title=document.getElementById('treeTitle').textContent,artist=document.getElementById('treeArtist').textContent;activate('youtube');sendTo('youtube',{type:'duosound:play-track',title,artist});treeModal.classList.remove('open');});
       function updateToggle(){toggleButton.textContent=playbackState==='playing'?'Ⅱ':'▶';toggleButton.setAttribute('aria-label',playbackState==='playing'?'Пауза':'Воспроизвести');}
-      function command(action){if(!activeSource)return;sendTo(activeSource,{type:'duosound:command',action});}
+      function command(action){
+        if(!activeSource)return;
+        if(activeSource==='youtube'&&musicCore){
+          const method={toggle:'toggle',next:'next',previous:'previous',shuffle:'shuffle'}[action];
+          if(method&&typeof musicCore[method]==='function'){
+            Promise.resolve(musicCore[method]()).catch(error=>{hintNode.textContent='Команда не выполнена: '+error.message;});
+            return;
+          }
+        }
+        sendTo(activeSource,{type:'duosound:command',action});
+      }
       toggleButton.addEventListener('click',()=>command('toggle'));
       document.getElementById('nextTrack').addEventListener('click',()=>command('next'));
       document.getElementById('previousTrack').addEventListener('click',()=>command('previous'));
@@ -251,6 +261,14 @@
         sendTo(source === 'local' ? 'youtube' : 'local', { type: 'duosound:pause', source });
       }
       if (musicCore) {
+        musicCore.registerAdapter('youtube',{
+          play: track => sendTo('youtube',{type:'duosound:play-video',id:track.id,title:track.title,channel:track.artist}),
+          pause: () => sendTo('youtube',{type:'duosound:command',action:'pause'}),
+          resume: () => sendTo('youtube',{type:'duosound:command',action:'play'}),
+          next: () => sendTo('youtube',{type:'duosound:command',action:'next'}),
+          previous: () => sendTo('youtube',{type:'duosound:command',action:'previous'}),
+          shuffle: () => sendTo('youtube',{type:'duosound:command',action:'shuffle'})
+        });
         musicCore.subscribe('trackchange', event => {
           const track = event.detail.track;
           titleNode.textContent = track.title;
