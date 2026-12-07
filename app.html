@@ -47,8 +47,8 @@
       .app{grid-template-rows:minmax(0,1fr) 52px!important}
       .mobile-auth{gap:8px;min-width:0}
       .mobile-auth .account-menu{display:block;position:relative;width:auto;padding:0;flex:none}
-      .mobile-auth .avatar-trigger{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:14px;overflow:hidden;padding:0;display:grid;place-items:center}
-      .mobile-auth .avatar-photo{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+      .mobile-auth .avatar-trigger{width:40px;height:40px;min-width:40px;min-height:40px;max-width:40px;max-height:40px;flex:0 0 40px;border-radius:50%;overflow:hidden;padding:0;display:grid;place-items:center;box-sizing:border-box}
+      .mobile-auth .avatar-photo{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:cover;border-radius:50%;display:block}
       .mobile-auth .avatar-mark{font-size:20px}
       .mobile-auth{gap:10px}
       .topbar{overflow:visible;position:relative;z-index:30}
@@ -149,6 +149,7 @@
       const avatarTrigger = document.getElementById('avatarTrigger');
       const accountStatus = document.getElementById('accountStatus');
       const mobileAuth = document.getElementById('mobileAuth');
+      const mobileRegisterButton = document.getElementById('mobileRegisterButton');
       const accountMenu = document.getElementById('accountMenu');
       const accountHome = document.querySelector('.brand-row');
       const mobileAccountQuery = window.matchMedia('(max-width:760px)');
