@@ -155,6 +155,16 @@ test('YouTube скроббл фиксируется на сервере и из�
   assert.ok(!server.includes('seconds_listened'));
 });
 
+test('Локальный плеер использует общий транспортный адаптер', () => {
+  assert.ok(indexPage.includes("type: 'duosound:request-command', source: 'local', action"));
+  assert.ok(indexPage.includes("event.data.type === 'duosound:play-track'"));
+  assert.ok(indexPage.includes("if (action === 'shuffle') shuffleLocal()"));
+  assert.ok(appShell.includes("musicCore.registerAdapter('local'"));
+  assert.ok(appShell.includes("event.source===musicFrame.contentWindow && data.source==='local'"));
+  assert.ok(appShell.includes("if(activeSource==='local')"));
+  assert.ok(appShell.includes("sendTo('local',{type:'duosound:command',action:'next'})"));
+});
+
 test('Единый поток музыкальных событий: плеер → оболочка → лес, без дублирования архитектуры', () => {
   // Оба источника говорят оболочке на одном языке; оболочка пересылает лесу без зависания на источнике.
   assert.ok(youtube.includes("postToParent({type:'duosound:queue',source:'youtube',items:youtubeQueue.slice(0,50)"));
