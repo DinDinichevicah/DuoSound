@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "DuoSound — музыка без границ",
+  "short_name": "DuoSound",
+  "description": "Единое музыкальное пространство: YouTube, библиотека и музыкальный лес.",
+  "lang": "ru",
+  "start_url": "/?source=android",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101116",
+  "theme_color": "#101116",
+  "icons": [
+    {
+      "src": "/icons/duosound.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
