@@ -303,6 +303,21 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       });
     }
     function metadataFor(file) { return localMetadata.get(localFileId(file)) || fallbackMetadata(file); }
+    const localArtworkUrls = new Map();
+    function artworkFor(file) {
+      if (!file) return '';
+      const key = localFileId(file);
+      if (localArtworkUrls.has(key)) return localArtworkUrls.get(key);
+      const picture = metadataFor(file).picture;
+      if (!picture || !Array.isArray(picture.data) || !picture.data.length) return '';
+      try {
+        const bytes = new Uint8Array(picture.data);
+        const mime = /^image\\//i.test(String(picture.format || '')) ? picture.format : 'image/jpeg';
+        const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        localArtworkUrls.set(key, url);
+        return url;
+      } catch (_) { return ''; }
+    }
     let shownName = null;        // песня, которая играет сейчас
     let counts = {};             // сколько раз сыграна каждая песня, с сервера
     // ----- связь с 3D-лесом (iframe) -----
@@ -1133,7 +1148,8 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       updatePlayerDisplay();
       updateTree(currentName);
       render();
-      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: metadataFor(files[index]).title, artist: metadataFor(files[index]).artist || 'Не указан', state: 'playing' }, location.origin);
+      const meta = metadataFor(files[index]);
+      window.parent.postMessage({ type: 'duosound:track', source: 'local', id: localFileId(files[index]), title: meta.title || files[index].name, artist: meta.artist || 'Не указан', album: meta.album || '', artwork: artworkFor(files[index]), state: 'playing' }, location.origin);
       publishLocalQueue();
     }
     function publishLocalQueue() {
@@ -1185,6 +1201,12 @@ input[type=range]{accent-color:#d9a7ff;cursor:pointer}
       const meta = current >= 0 && files[current] ? metadataFor(files[current]) : null;
       document.getElementById('nowPlayingTitle').textContent = meta ? meta.title : 'Выбери свой первый трек';
       document.getElementById('nowPlayingArtist').textContent = meta ? (meta.artist || 'Исполнитель не указан в тегах') + (meta.album ? ' · ' + meta.album : '') : 'Твоя локальная коллекция';
+      const cover = document.getElementById('coverArt');
+      const artwork = current >= 0 && files[current] ? artworkFor(files[current]) : '';
+      cover.style.backgroundImage = artwork ? 'url("' + artwork + '")' : '';
+      cover.classList.toggle('has-artwork', Boolean(artwork));
+      const glyph = cover.querySelector('.cover-glyph');
+      if (glyph) glyph.style.opacity = artwork ? '0' : '1';
       document.getElementById('togglePlayback').textContent = player.paused ? '▶' : 'Ⅱ';
       document.getElementById('togglePlayback').setAttribute('aria-label', player.paused ? 'Воспроизвести' : 'Пауза');
       document.getElementById('currentTime').textContent = formatTime(player.currentTime);
