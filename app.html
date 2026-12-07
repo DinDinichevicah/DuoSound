@@ -279,13 +279,10 @@
           hintNode.textContent='Воспроизведение';
           updateToggle();
           pauseOther(data.source);
-          const track={source:data.source,id:String(data.id),title:data.title||'Без названия',artist:data.artist||'',duration:0,metadata:{}};
+          const track={source:data.source,id:String(data.id),title:data.title||'Без названия',artist:data.artist||'',duration:Number(data.duration)||0,metadata:{external:true}};
           try{
-            if(musicCore){
-              musicCore.registerAdapter(data.source,{play:async()=>{},pause:async()=>{},resume:async()=>{}});
-              musicCore.playTrack(track).catch(()=>{});
-            }
-          }catch(error){hintNode.textContent='Не удалось синхронизировать трек';}
+            if(musicCore) musicCore.syncTrack(track, data.state || 'playing');
+          }catch(error){hintNode.textContent='Не удалось синхронизировать трек: '+error.message;}
         }
         if(data.type==='duosound:state'&&data.source===activeSource){
           playbackState=data.state==='playing'?'playing':'paused';
