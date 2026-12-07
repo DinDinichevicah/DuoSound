@@ -311,6 +311,15 @@ async function init() {
   await pool.query('CREATE INDEX IF NOT EXISTS friend_requests_recipient_idx ON friend_requests (recipient_id, status)');
   await pool.query('CREATE INDEX IF NOT EXISTS friendships_high_idx ON friendships (user_high)');
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS jam_feedback (
+      google_id TEXT NOT NULL,
+      youtube_video_id TEXT NOT NULL,
+      verdict TEXT NOT NULL CHECK (verdict IN ('song','not_song')),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (google_id, youtube_video_id)
+    )
+  `);
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS account_preferences (
       google_id TEXT PRIMARY KEY,
       region TEXT NOT NULL DEFAULT 'FI',
@@ -443,7 +452,7 @@ app.put('/api/preferences', requireSession, async (req, res) => {
 
 
 const jamCache = new Map();
-const JAM_ALGORITHM_VERSION = 5;
+const JAM_ALGORITHM_VERSION = 6;
 app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
@@ -459,6 +468,11 @@ app.get('/api/jam', requireSession, async (req, res) => {
   }
 
   try {
+    const feedbackResult = await pool.query(
+      'SELECT youtube_video_id, verdict FROM jam_feedback WHERE google_id = $1',
+      [userId]
+    );
+    const feedback = new Map(feedbackResult.rows.map(row => [row.youtube_video_id, row.verdict]));
     const history = await pool.query(
       `SELECT track, artist, youtube_video_id,
               COUNT(*) FILTER (WHERE seconds_played >= 30)::int AS plays,
@@ -545,11 +559,12 @@ app.get('/api/jam', requireSession, async (req, res) => {
       (storedSeedArtist && normalize(storedSeedArtist) !== normalize(parsedSeed.channel) ? storedSeedArtist : '');
     const seedTrack = parsedSeed.title;
 
-    const scoreCandidate = (videoTitle, channel, source, publishedAt) => {
+    const scoreCandidate = (videoId, videoTitle, channel, source, publishedAt) => {
       const titleText = normalize(videoTitle);
       const channelText = normalize(channel);
       const candidateTokens = new Set(tokens(titleText + ' ' + channelText));
       let score = source === 'discovery' ? 8 : source === 'subscription' ? 4 : 2;
+      if (feedback.get(videoId) === 'song') score += 30;
 
       for (const [artistName, plays] of rankedArtists) {
         const artistText = normalize(artistName);
@@ -597,7 +612,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
           thumbnail: snippet.thumbnails?.high?.url ||
             snippet.thumbnails?.medium?.url ||
             snippet.thumbnails?.default?.url || '',
-          score: scoreCandidate(videoTitle, channel, source, snippet.publishedAt || ''),
+          score: scoreCandidate(id, videoTitle, channel, source, snippet.publishedAt || ''),
           source,
           publishedAt: snippet.publishedAt || ''
         });
@@ -736,6 +751,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       const details = videoDetails.get(id) || {};
       const seconds = parseDuration(details.duration);
       const classification = classifyMusic(candidate, { ...details, durationSeconds: seconds });
+      if (feedback.get(id) === 'not_song') candidates.delete(id);
       candidate.musicConfidence = classification.confidence;
       candidate.musicReason = classification.reason;
       if (!seconds || seconds < 45 ||
@@ -765,7 +781,7 @@ app.get('/api/jam', requireSession, async (req, res) => {
       selected.push(item);
       channelCounts.set(channelKey, (channelCounts.get(channelKey) || 0) + 1);
       if (artistKey) artistCounts.set(artistKey, (artistCounts.get(artistKey) || 0) + 1);
-      if (selected.length >= 18) break;
+      if (selected.length >= 60) break;
     }
 
     const items = selected.map(({ score, source, publishedAt, ...item }) => item);
@@ -788,6 +804,28 @@ app.get('/api/jam', requireSession, async (req, res) => {
         ? 'YouTube временно ограничил запросы к API. Попробуй обновить Jam позже, когда квота восстановится.'
         : 'Не удалось собрать Jam: ' + result.message
     });
+  }
+});
+
+app.post('/api/jam/feedback', requireSession, async (req, res) => {
+  const videoId = typeof req.body?.videoId === 'string' ? req.body.videoId : '';
+  const verdict = req.body?.verdict;
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId) || !['song','not_song'].includes(verdict)) {
+    return res.status(400).json({ error: 'invalid_feedback' });
+  }
+  try {
+    await pool.query(
+      `INSERT INTO jam_feedback (google_id, youtube_video_id, verdict)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (google_id, youtube_video_id)
+       DO UPDATE SET verdict=EXCLUDED.verdict, updated_at=now()`,
+      [req.duoSession.google_id, videoId, verdict]
+    );
+    jamCache.delete(req.duoSession.google_id);
+    res.json({ ok: true, verdict });
+  } catch (error) {
+    console.error('Jam feedback save failed:', error.message);
+    res.status(500).json({ error: 'jam_feedback_failed' });
   }
 });
 
