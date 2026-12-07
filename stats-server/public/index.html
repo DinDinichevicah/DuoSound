@@ -17,16 +17,93 @@
     .zoom { text-align: center; margin: 8px 0; }
     .zoom button { padding: 8px 14px; margin: 0 4px; }
     #forest:fullscreen { width: 100vw; height: 100vh; max-width: none; margin: 0; border-radius: 0; }
+
+    /* Приятное оформление плеера локальных файлов */
+    .local-card {
+      max-width: 700px;
+      margin: 0 auto;
+      padding: 20px;
+      border: 1px solid #3a2e25;
+      border-radius: 16px;
+      background: #2a1f18;
+    }
+    .local-card h2 { margin: 0 0 12px; font-size: 1.25em; color: #ffb86b; }
+    #picker {
+      display: block;
+      width: auto;
+      padding: 10px 16px;
+      margin: 0 0 16px;
+      border: 2px dashed #3a2e25;
+      border-radius: 12px;
+      background: #1e1510;
+      color: #f5efe6;
+      font-size: 14px;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    #picker:hover { border-color: #ffb86b; background: #332620; }
+    #track {
+      font-size: 1.2em;
+      text-align: center;
+      margin: 14px 0 6px;
+      color: #f5efe6;
+    }
+    #track em { color: #a9a2b7; font-style: normal; font-size: 0.85em; }
+    #list {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 16px;
+      max-height: 260px;
+      overflow-y: auto;
+      border: 1px solid #3a2e25;
+      border-radius: 12px;
+      background: #1e1510;
+    }
+    #list li {
+      padding: 10px 14px;
+      border-bottom: 1px solid #3a2e25;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      transition: background 0.15s;
+    }
+    #list li:last-child { border-bottom: none; }
+    #list li:hover { background: #332620; }
+    #list li.active {
+      background: #ffb86b;
+      color: #17131d;
+      font-weight: bold;
+    }
+    #list li .track-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 12px; }
+    #list li .play-btn {
+      width: 30px; height: 30px; border-radius: 50%; border: none;
+      background: rgba(255,255,255,0.9); color: #17131d; font-size: 14px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      opacity: 0.55; transition: opacity 0.2s, transform 0.1s;
+      flex-shrink: 0;
+    }
+    #list li:hover .play-btn { opacity: 1; }
+    #list li .play-btn:active { transform: scale(0.92); }
+    #list li.active .play-btn { opacity: 1; background: #17131d; color: #ffb86b; }
+    #list li .play-btn:focus-visible { outline: 2px solid #ffb86b; outline-offset: 2px; }
+    audio { width: 100%; margin: 12px 0; }
+    .local-hint { text-align: center; font-size: 0.85em; color: #a9a2b7; margin: 6px 0 0; }
   </style>
 </head>
 <body>
   <h1>DuoSound</h1>
   <p><a href="youtube.html" style="color:#ffb86b;font-weight:bold">Открыть YouTube-плеер →</a></p>
-  <p>Выберите FLAC-файлы с устройства (можно несколько сразу):</p>
-  <input type="file" id="picker" accept="audio/*,.flac" multiple>
-  <ul id="list"></ul>
-  <p id="track">Ничего не выбрано</p>
-  <audio id="player" controls></audio>
+  <div class="local-card">
+    <h2>Локальные файлы</h2>
+    <p>Выберите песни с устройства (можно несколько сразу). Каждое прослушивание (≥30 сек) выращивает дерево в лесу.</p>
+    <input type="file" id="picker" accept="audio/*,.flac" multiple>
+    <ul id="list"></ul>
+    <p id="track">Ничего не выбрано</p>
+    <audio id="player" controls></audio>
+    <p class="local-hint">После перезагрузки страницы выберите те же файлы ещё раз — дерево восстановится из ваших прослушиваний, не дублируясь.</p>
+  </div>
   <iframe id="forest3d" src="forest3d.html?embed=1" allow="fullscreen" allowfullscreen style="width:100%;height:70vh;min-height:420px;border:0;border-radius:12px"></iframe>
   <canvas id="forest" width="720" height="480" style="display:none"></canvas>
   <div class="zoom" style="display:none">
@@ -864,11 +941,13 @@
 
     // Сохраняет названия песен на сервере и сразу добавляет их в лес
     async function registerTracks(names) {
+      let added = false;
       for (const n of names) {
-        if (!(n in counts)) counts[n] = 0;
-        ensureTree(n);
+        if (!(n in counts)) { counts[n] = 0; added = true; }
       }
-      layoutForest();
+      // Дерево не создаём при простом выборе файла — оно появится после первого
+      // прослушивания, а после перезагрузки восстановится из счётчиков сервера.
+      if (added) render();
       queueStatsWrite('/tracks', { names });
     }
 
@@ -911,8 +990,18 @@
       list.innerHTML = '';
       files.forEach((file, i) => {
         const li = document.createElement('li');
-        li.textContent = file.name;
         if (i === current) li.classList.add('active');
+        const name = document.createElement('span');
+        name.className = 'track-name';
+        name.textContent = file.name;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'play-btn';
+        btn.setAttribute('aria-label', 'Играть ' + file.name);
+        btn.textContent = '▶';
+        btn.addEventListener('click', (event) => { event.stopPropagation(); play(i); });
+        li.appendChild(name);
+        li.appendChild(btn);
         li.addEventListener('click', () => play(i));
         list.appendChild(li);
       });
