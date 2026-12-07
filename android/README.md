@@ -20,9 +20,9 @@ Bubblewrap generates the Android Gradle project from `twa-manifest.json`. Then r
 
 ## Signing and Digital Asset Links
 
-Do not commit a keystore or passwords. The release keystore must be created once, backed up securely, and stored as protected CI secrets before making distributable release builds. The same key must be used for every update.
+The permanent signing key is stored **encrypted** (AES-256) as `duosound-upload-key.keystore.enc`. It opens only with the password saved in the GitHub secret `ANDROID_KEYSTORE_PASSWORD`. The plain keystore must never be committed (`.gitignore` blocks it). Keep a separate backup of the key and its password: if either is lost, the app can no longer be updated over an installed copy.
 
-After the release certificate exists, add its SHA-256 fingerprint to `twa-manifest.json` with Bubblewrap's `fingerprint add` command and publish the generated Digital Asset Links JSON at `/.well-known/assetlinks.json` on the website origin. Until that exact certificate/package association is live, Chrome may display the Custom Tab toolbar instead of a verified fullscreen TWA.
+The key fingerprint (public, not secret) is built into `stats-server/server.js` and served at `/.well-known/assetlinks.json`, so the installed app opens full-screen without the browser bar. Without the secret the workflow signs with a temporary test key instead.
 
 ## Device QA
 

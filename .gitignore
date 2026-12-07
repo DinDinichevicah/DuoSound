@@ -1,0 +1,5 @@
+# Ключи подписи Android: в проект попадает только зашифрованная копия (*.keystore.enc)
+*.keystore
+*.jks
+android/*.apk
+android/*.aab

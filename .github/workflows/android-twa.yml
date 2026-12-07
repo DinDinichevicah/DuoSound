@@ -86,23 +86,23 @@ jobs:
         working-directory: android   # generate и build должны запускаться из одной папки: там хранится контрольная метка настроек
         run: bubblewrap update --manifest=./twa-manifest.json --skipVersionUpgrade
 
-      # Ключ подписи. Если в GitHub добавлены секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD, берём настоящий ключ.
-      # Иначе создаём ВРЕМЕННЫЙ тестовый ключ: такой APK ставится на телефон, но следующая сборка будет подписана другим ключом.
+      # Ключ подписи. Постоянный ключ лежит в проекте ЗАШИФРОВАННЫМ (android/duosound-upload-key.keystore.enc) и открывается паролем
+      # из секрета GitHub ANDROID_KEYSTORE_PASSWORD. Если секрета нет, создаём ВРЕМЕННЫЙ тестовый ключ: такой APK ставится на телефон,
+      # но каждая сборка получается с новым ключом (обновлять поверх нельзя) и приложение открывается с панелью браузера.
       - name: Prepare signing key
         id: key
         env:
-          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
-            echo "$KS_B64" | base64 -d > "$KEYSTORE_FILE"
+          if [ -n "$KS_PASS" ] && [ -f android/duosound-upload-key.keystore.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -pass env:KS_PASS -in android/duosound-upload-key.keystore.enc -out "$KEYSTORE_FILE"
             echo "mode=release" >> "$GITHUB_OUTPUT"
-            echo "Using the permanent signing key from repository secrets."
+            echo "Using the permanent signing key."
           else
             keytool -genkeypair -keystore "$KEYSTORE_FILE" -alias duosound -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass duosound-test-key -keypass duosound-test-key -dname "CN=DuoSound Test, O=DuoSound, C=RU"
             echo "mode=test" >> "$GITHUB_OUTPUT"
-            echo "No signing secrets found: created a temporary TEST key."
+            echo "::warning::Secret ANDROID_KEYSTORE_PASSWORD is not set: created a temporary TEST key."
           fi
 
       - name: Build signed APK
@@ -125,7 +125,7 @@ jobs:
             if [ "$MODE" = "test" ]; then
               echo "- This APK is signed with a temporary test key. It installs, but a newer build will need the old app to be deleted first."
             fi
-            echo "- Put the fingerprint into Render as DUOSOUND_ANDROID_SHA256 so the app opens without the browser bar."
+            echo "- The website already knows the permanent key fingerprint, so a release build opens as a full-screen app."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK

@@ -31,9 +31,11 @@ app.get('/sw.js', (req, res) => {
 });
 // Digital Asset Links: tells Android that the app com.duosound.app is allowed to open this site as a
 // full-screen app (no browser bar). express.static ignores the ".well-known" folder, so it is served here.
-// The fingerprint of the app signing key is set in Render as DUOSOUND_ANDROID_SHA256 (several, separated by commas).
+// The fingerprint is public by nature (it is not the key itself). It belongs to the permanent signing key in
+// android/duosound-upload-key.keystore.enc. More fingerprints can be added in Render as DUOSOUND_ANDROID_SHA256 (comma-separated).
+const ANDROID_RELEASE_SHA256 = '40:00:95:A9:7F:98:43:B9:CD:04:C8:1C:22:36:31:8A:BE:BB:FB:AD:21:F0:E1:A1:00:31:75:DC:43:5F:56:BA';
 app.get('/.well-known/assetlinks.json', (req, res) => {
-  const fingerprints = (process.env.DUOSOUND_ANDROID_SHA256 || '').split(',').map((value) => value.trim().toUpperCase()).filter((value) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(value));
+  const fingerprints = [ANDROID_RELEASE_SHA256, ...(process.env.DUOSOUND_ANDROID_SHA256 || '').split(',')].map((value) => value.trim().toUpperCase()).filter((value) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(value));
   res.set('Cache-Control', 'public, max-age=300');
   res.json(fingerprints.length ? [{
     relation: ['delegate_permission/common.handle_all_urls'],

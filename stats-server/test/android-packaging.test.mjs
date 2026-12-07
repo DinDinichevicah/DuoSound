@@ -54,3 +54,11 @@ test('Docker image ships every file the Android app needs', () => {
   const docker = read('Dockerfile');
   for (const f of ['manifest.webmanifest', 'sw.js', 'icons/']) assert.ok(docker.includes(f), f + ' is not copied into the image');
 });
+
+test('permanent signing key is stored encrypted only and its fingerprint is published', () => {
+  assert.ok(fs.existsSync(path.join(root, 'android/duosound-upload-key.keystore.enc')), 'encrypted key is missing');
+  assert.ok(!fs.existsSync(path.join(root, 'android/duosound-upload-key.keystore')), 'plain keystore must never be committed');
+  assert.match(read('.gitignore'), /\*\.keystore/);
+  assert.match(read('stats-server/server.js'), /ANDROID_RELEASE_SHA256 = '([0-9A-F]{2}:){31}[0-9A-F]{2}'/);
+  assert.match(read('.github/workflows/android-twa.yml'), /ANDROID_KEYSTORE_PASSWORD/);
+});
