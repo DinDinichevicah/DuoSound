@@ -112,48 +112,31 @@ jobs:
 
       # Bubblewrap использует Node child_process с небольшим maxBuffer. Увеличиваем
       # лимит в установленном CLI независимо от внутренней структуры пакета.
-      # Bubblewrap/его зависимости могут задавать небольшой maxBuffer для вывода Gradle.
-      # Ищем JS-файлы во всём global node_modules и поднимаем числовой лимит до 64 MiB.
-      - name: Increase Bubblewrap Gradle output buffer
+      # Загружаем Node preload перед Bubblewrap: увеличиваем лимит вывода дочерних процессов,
+      # чтобы длинный stderr Gradle не обрывал сборку с ошибкой maxBuffer length exceeded.
+      - name: Prepare Node child-process buffer
         run: |
-          GLOBAL_ROOT="$(npm root -g)"
-          node - "$GLOBAL_ROOT" <<'NODE'
-          const fs = require('fs');
-          const path = require('path');
-          const root = process.argv[2];
-          const extensions = new Set(['.js', '.cjs', '.mjs']);
-          let patched = 0;
-          let inspected = 0;
-          function walk(dir) {
-            for (const entry of fs.readdirSync(dir, {withFileTypes:true})) {
-              const file = path.join(dir, entry.name);
-              if (entry.isDirectory()) {
-                if (entry.name !== '.bin') walk(file);
-                continue;
+          cat > "$RUNNER_TEMP/duosound-maxbuffer.cjs" <<'NODE'
+          const cp = require('node:child_process');
+          const LIMIT = 64 * 1024 * 1024;
+          for (const name of ['exec', 'execFile', 'execSync', 'execFileSync']) {
+            const original = cp[name];
+            if (typeof original !== 'function') continue;
+            cp[name] = function (...args) {
+              const last = args[args.length - 1];
+              if (last && typeof last === 'object' && !Array.isArray(last)) {
+                args[args.length - 1] = { ...last, maxBuffer: Math.max(last.maxBuffer || 0, LIMIT) };
+              } else {
+                args.push({ maxBuffer: LIMIT });
               }
-              if (!entry.isFile() || !extensions.has(path.extname(file))) continue;
-              inspected++;
-              let source;
-              try { source = fs.readFileSync(file, 'utf8'); } catch { continue; }
-              if (!source.includes('maxBuffer')) continue;
-              const updated = source.replace(/maxBuffer\s*:\s*[0-9_]+/g, 'maxBuffer: 67108864');
-              if (updated !== source) {
-                fs.writeFileSync(file, updated);
-                console.log('Raised maxBuffer in', file);
-                patched++;
-              }
-            }
-          }
-          walk(root);
-          console.log('Inspected', inspected, 'JS files; patched', patched, 'file(s).');
-          if (!patched) {
-            console.error('No numeric maxBuffer option found in global Node modules.');
-            process.exit(1);
+              return original.apply(this, args);
+            };
           }
           NODE
 
       - name: Build signed APK
         env:
+          NODE_OPTIONS: --require=${{ runner.temp }}/duosound-maxbuffer.cjs
           BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
           BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
         working-directory: android   # путь к ключу в настройках считается от папки запуска
