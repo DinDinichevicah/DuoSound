@@ -150,6 +150,7 @@
       const accountStatus = document.getElementById('accountStatus');
       const mobileAuth = document.getElementById('mobileAuth');
       const mobileRegisterButton = document.getElementById('mobileRegisterButton');
+      mobileRegisterButton?.addEventListener('click',()=>window.location.assign('/auth/google'));
       const accountMenu = document.getElementById('accountMenu');
       const accountHome = document.querySelector('.brand-row');
       const mobileAccountQuery = window.matchMedia('(max-width:760px)');
