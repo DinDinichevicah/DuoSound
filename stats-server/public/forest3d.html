@@ -44,11 +44,6 @@
 <div id="ui">
   <input id="name" placeholder="название песни" size="22">
   <input id="plays" type="number" min="0" value="100" style="width:90px">
-  <select id="mood">
-    <option value="energetic">энергичное</option>
-    <option value="sad">грустное</option>
-    <option value="calm">спокойное</option>
-  </select>
   <button id="add">добавить / обновить</button>
   <span id="info"></span>
 </div>
@@ -102,7 +97,7 @@ const MAX_LIANAS = 100;         // лиан не больше 100 (одна на
 const LIANA_EVERY = 10;         // одна лиана на 10 прослушиваний
 const FIREFLY_EVERY = 10;       // после 1000 прослушиваний: один светлячок на 10 прослушиваний
 const SMALL_FROM = 30;          // деревья до 30 прослушиваний могут стоять под большими
-const HEIGHT_PER_PLAY = 0.045;   // высота растёт прямо пропорционально прослушиваниям: на 1000 ровно в 10 раз выше, чем на 100
+const HEIGHT_RANGE = 24;          // на сколько единиц дерево вырастает от саженца до 1000 прослушиваний
 const MIN_HEIGHT = 1.2;           // самый маленький саженец
 const SATURATION = 30;          // чем меньше, тем быстрее дерево толстеет: на 50 прослушиваниях уже ~80% размера и толщины
 const MAX_CLUMPS = 90;
@@ -111,7 +106,8 @@ const MAX_LEAVES = 8000;        // листьев на одно дерево н�
 const SMALL_LEAVES = false;     // мелкие листья выключены: пока они дают грязь, а не детализацию          // облачков листвы на дерево (дополнительная геометрия ради красоты)
 
 // рост от 0 до 1: быстро в начале и почти не меняется после ~100 прослушиваний
-const growth = (plays) => 1 - Math.exp(-plays / SATURATION);
+// плавный рост по логарифму: каждое новое прослушивание заметно меняет молодое дерево, у старого рост замедляется
+const growth = (plays) => Math.min(1, Math.log1p(plays) / Math.log1p(500));
 // радиус кроны (нужен и для расстановки, и для кольца выделения)
 function radiusOf(plays) { return 1.4 + 3.0 * growth(plays); }
 
@@ -131,13 +127,22 @@ const SPECIES = [
   { name: 'кристалл',      h: [5, 7],   thick: 0.9,  limbs: 5, elev: 0.7,  reach: 0.8,  leaf: 0.8,  shape: 'dome', crystal: true },
 ];
 
-// настроения: выбираются вручную на каждую песню
+// общий характер деревьев (настроение песни больше не влияет на вид)
 // wind — изгиб ствола, wiggle — извилистость сучьев, reachK — размах, droopK — провисание веток
-const MOODS = {
-  energetic: { leaves: [0x3fbf5a, 0x7fe04f, 0x2fa37a, 0xf2c94c], trunk: 0x7a4f2e, bend: 0.05, wind: 0.1,  wiggle: 0.9,  reachK: 1.0,  droopK: 1.0, particle: 0xffd27a },
-  sad:       { leaves: [0x8c8c8c, 0xa0a0a0, 0x707070],           trunk: 0x5c5c5c, bend: 0.01, wind: 0,    wiggle: 0,    reachK: 0.65, droopK: 0,   particle: 0xbbbbbb },
-  // спокойное: пастель, обычный ствол — доработаем позже
-  calm:      { leaves: [0xa8d8b9, 0xc9e7d3, 0xbfd9e8, 0xf3e3b0], trunk: 0xbfa98f, bend: 0.05, wind: 0.03, wiggle: 0.25, reachK: 1.0,  droopK: 0.4, particle: 0xffffff },
+const BASE_STYLE = { bend: 0.05, wind: 0.08, wiggle: 0.55, reachK: 1.0, droopK: 1.0, particle: 0xffd27a };
+
+// у каждой породы своя палитра: три близких тона одного цвета (тёмный, средний, светлый) и цвет ствола
+const PALETTES = {
+  'дуб':           { leaves: [0x2f8f4e, 0x3fae5f, 0x5cc673], trunk: 0x6e4a2e },
+  'берёза':        { leaves: [0x7fcf6a, 0x9be07e, 0xb9ee98], trunk: 0xd8d2c4 },
+  'ива':           { leaves: [0x5fbf8f, 0x7dd3a4, 0xa0e4bd], trunk: 0x7a6248 },
+  'двойной ствол': { leaves: [0x35a05a, 0x4cbd6b, 0x70d584], trunk: 0x6b4a33 },
+  'спираль':       { leaves: [0x2fa38a, 0x45bda1, 0x68d6bb], trunk: 0x6a5240 },
+  'ель':           { leaves: [0x1f6f5a, 0x2a8a6f, 0x3ca588], trunk: 0x57402e },
+  'пальма':        { leaves: [0x4fbf4a, 0x70d65d, 0x96e872], trunk: 0x8a6a45 },
+  'сакура':        { leaves: [0xee9fbe, 0xf6b9d0, 0xffd5e3], trunk: 0x5a3b2c },
+  'баньян':        { leaves: [0x2a7f45, 0x3a9a58, 0x50b46d], trunk: 0x6b5238 },
+  'кристалл':      { leaves: [0x6cc4e6, 0x8fdaf2, 0xb4ecfb], trunk: 0x5d6b78 },
 };
 
 // ================= ВСПОМОГАТЕЛЬНОЕ =================
@@ -232,7 +237,7 @@ function clump(T, c, rad, color, sx, sy, sz2, rr, rot = 0) {
 
 function blobMesh(T, c, rad, color, sx, sy, sz2, rr, rot = 0) {
   const cr = Math.cos(rot), sr = Math.sin(rot);
-  const jit = ICO_V.map(() => 0.8 + 0.4 * rr());
+  const jit = ICO_V.map(() => 0.9 + 0.2 * rr());
   const V = ICO_V.map((v, i) => {
     const lx = v[0] * rad * sx * jit[i], lz = v[2] * rad * sz2 * jit[i];
     return [c[0] + lx * cr - lz * sr, c[1] + v[1] * rad * sy * jit[i], c[2] + lx * sr + lz * cr];
@@ -296,8 +301,8 @@ function buildTree(name, plays, mood) {
   const rs = rng(seed ^ 0x1234567);
   const rb = rng(seed ^ 0x7654321);
   const sp = SPECIES[seed % SPECIES.length];
-  const M = MOODS[mood] || MOODS.energetic;
-  const hueShift = (((seed >>> 8) % 1000) / 1000 - 0.5) * 0.16;   // каждое дерево чуть своего оттенка
+  const M = { ...BASE_STYLE, ...PALETTES[sp.name] };
+  const hueShift = (((seed >>> 8) % 1000) / 1000 - 0.5) * 0.04;   // каждое дерево чуть своего оттенка, но в пределах цвета породы
   const leafColors = M.leaves.map(c => new THREE.Color(c).offsetHSL(hueShift, 0, 0));
   const nCol = leafColors.length;
   const trunkColor = new THREE.Color(M.trunk);
@@ -305,8 +310,9 @@ function buildTree(name, plays, mood) {
 
   const g = growth(plays);
   const sz = 0.3 + 0.7 * g;
-  const hk = (sp.h[0] + rs() * (sp.h[1] - sp.h[0])) / 6;      // у пород своя высота: берёза и ель выше, сакура ниже
-  const H = Math.max(MIN_HEIGHT, hk * HEIGHT_PER_PLAY * Math.min(plays, 1000));
+  const hk = 0.6 + 0.4 * (sp.h[0] + rs() * (sp.h[1] - sp.h[0])) / 6;      // у пород своя высота: берёза и ель выше, сакура ниже, но главное — прослушивания
+  const lv = Math.min(1.25, Math.log1p(plays) / Math.log1p(1000));        // 0 — нет прослушиваний, 1 — тысяча
+  const H = hk * (MIN_HEIGHT + HEIGHT_RANGE * Math.pow(lv, 1.5));
   // чем выше дерево, тем толще ствол и шире крона, иначе оно превратится в палку
   const sizeK = Math.pow(Math.min(12, Math.max(1, H / 6)), 0.65);
   const crown = radiusOf(plays) * sizeK;
@@ -447,9 +453,9 @@ function buildTree(name, plays, mood) {
   // ---- основание: камни, трава и светящиеся цветы (число растёт вместе с деревом, места не меняются)
   {
     const rr = rng(seed ^ 0xbadf00d);
-    const rockCol = new THREE.Color(mood === 'sad' ? 0x555555 : mood === 'calm' ? 0xa9b4bd : 0x5d6b73);
+    const rockCol = new THREE.Color(0x5d6b73);
     const grassA = leafColors[0].clone().multiplyScalar(0.8), grassB = leafColors[nCol - 1].clone().multiplyScalar(1.1);
-    const flowerCol = new THREE.Color(mood === 'sad' ? 0xffffff : mood === 'calm' ? 0xffd6f0 : 0x58b8ff).multiplyScalar(3);
+    const flowerCol = new THREE.Color(0x58b8ff).multiplyScalar(3);
     const nRocks = 3 + Math.floor(6 * g), nGrass = 6 + Math.floor(20 * g), nFlow = 2 + Math.floor(6 * g);
     const inner = trunkR * 2.2, outer = Math.max(trunkR * 2.8, crown * 0.5);
     const place = () => { const a = rr() * Math.PI * 2, d = inner + rr() * (outer - inner); return [Math.cos(a) * d, Math.sin(a) * d]; };
@@ -789,7 +795,7 @@ function layout() {
     const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
     for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) {
       const cell = grid.get(key(i, j));
-      if (cell && cell.some(p => Math.hypot(p.x - x, p.z - z) < (p.rad + rad) * 0.85)) return true;
+      if (cell && cell.some(p => Math.hypot(p.x - x, p.z - z) < (p.rad + rad) * 1.0)) return true;
     }
     return false;
   };
@@ -825,7 +831,7 @@ function layout() {
     for (let tries = 0; tries < 40; tries++) {
       const r = R * (0.3 + 0.7 * Math.sqrt(rr())), a = rr() * Math.PI * 2;
       x = Math.cos(a) * r; z = Math.sin(a) * r;
-      if (smalls.every(p => Math.hypot(p.x - x, p.z - z) >= (p.rad + rad) * 0.7)) break;
+      if (smalls.every(p => Math.hypot(p.x - x, p.z - z) >= (p.rad + rad) * 0.9)) break;
     }
     smalls.push({ x, z, rad });
     s.group.position.set(x, 0, z);
@@ -963,7 +969,7 @@ $('add').onclick = () => {
   const name = $('name').value.trim();
   if (!name) return;
   const plays = Math.max(0, Math.floor(Number($('plays').value) || 0));
-  const species = setSong(name, plays, $('mood').value);
+  const species = setSong(name, plays);
   $('info').textContent = name + ' — ' + species + ', прослушиваний: ' + plays + '. Деревьев в лесу: ' + songs.size;
 };
 
@@ -1098,7 +1104,6 @@ window.addEventListener('pointerup', (e) => {
 });
 
 // ================= ПОДСКАЗКА И КАМЕРА =================
-const MOOD_RU = { energetic: 'энергичное', sad: 'грустное', calm: 'спокойное' };
 const tipEl = $('tip');
 let tipT = 0;
 renderer.domElement.addEventListener('pointermove', (e) => {
@@ -1114,7 +1119,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
     if (d < bd) { bd = d; best = s; }
   }
   if (best) {
-    tipEl.textContent = best.name + ' · ' + best.plays + ' · ' + best.species + ' · ' + MOOD_RU[best.mood];
+    tipEl.textContent = best.name + ' · ' + best.plays + ' · ' + best.species;
     Object.assign(tipEl.style, { display: 'block', left: (e.clientX + 14) + 'px', top: (e.clientY + 14) + 'px' });
   } else tipEl.style.display = 'none';
 });
