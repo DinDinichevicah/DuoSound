@@ -30,7 +30,7 @@
   body.embed #bar .row{justify-content:center;gap:5px}\n  #qualityControls{position:fixed;top:12px;right:12px;z-index:6;display:flex;gap:6px}\n  #qualityControls button{background:rgba(25,22,34,.88);color:#f4eaff;border:1px solid #625071;border-radius:10px;padding:7px 10px;font-size:12px;backdrop-filter:blur(12px)}
   body.embed #bar button{background:#282333;color:#f4eaff;border:1px solid #50415f;padding:8px 10px;border-radius:10px;font-size:12px}
   body.embed #bar #rotBtn{display:none}
-  @media(max-width:560px){body.embed #bar{width:calc(100vw - 20px);padding:5px 6px;bottom:8px}body.embed #bar button{flex:1;min-width:0;padding:7px 3px;font-size:10px}body.embed #bar .row{gap:4px}#qualityControls{top:8px;right:8px}#qualityControls button{padding:6px 8px;font-size:11px}body.embed #legend,body.embed #legend.min{bottom:105px;left:8px;max-width:175px;padding:8px 10px;font-size:11px}}
+  @media(max-width:560px){body.embed #bar{width:calc(100vw - 20px);padding:5px 6px;bottom:8px}body.embed #bar button{flex:1;min-width:0;padding:7px 3px;font-size:10px}body.embed #bar .row{gap:4px}#qualityControls{justify-content:center;margin-bottom:4px}#qualityControls button{flex:1;padding:5px 6px;font-size:10px}body.embed #legend,body.embed #legend.min{bottom:105px;left:8px;max-width:175px;padding:8px 10px;font-size:11px}}
 </style>
 <script type="importmap">
 { "imports": {
@@ -1106,11 +1106,15 @@ addEventListener('resize', () => {
 });
 
 // ================= ИНТЕРФЕЙС =================
+const $ = id => document.getElementById(id);
 
 function applyForestQuality() {
   renderer.shadowMap.enabled = shadowsEnabled;
   scene.traverse((object) => {
-    if (object.isPoints || object.isInstancedMesh) {\n      if (object.userData.duoQualityWasVisible === undefined) object.userData.duoQualityWasVisible = object.visible;\n      object.visible = detailsEnabled && object.userData.duoQualityWasVisible;\n    }
+    if (object.isPoints || object.isInstancedMesh) {
+      if (object.userData.duoQualityWasVisible === undefined) object.userData.duoQualityWasVisible = object.visible;
+      object.visible = detailsEnabled && object.userData.duoQualityWasVisible;
+    }
   });
   const shadowsButton = $('shadowsBtn');
   const detailsButton = $('detailsBtn');
@@ -1136,7 +1140,6 @@ $('detailsBtn').addEventListener('click', () => {
 applyForestQuality();
 
 
-const $ = id => document.getElementById(id);
 $('add').onclick = () => {
   const name = $('name').value.trim();
   if (!name) return;
