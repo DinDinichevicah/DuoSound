@@ -112,36 +112,44 @@ jobs:
 
       # Bubblewrap использует Node child_process с небольшим maxBuffer. Увеличиваем
       # лимит в установленном CLI независимо от внутренней структуры пакета.
+      # Bubblewrap/его зависимости могут задавать небольшой maxBuffer для вывода Gradle.
+      # Ищем JS-файлы во всём global node_modules и поднимаем числовой лимит до 64 MiB.
       - name: Increase Bubblewrap Gradle output buffer
         run: |
           GLOBAL_ROOT="$(npm root -g)"
           node - "$GLOBAL_ROOT" <<'NODE'
           const fs = require('fs');
           const path = require('path');
-          const root = path.join(process.argv[2], '@bubblewrap');
-          function walk(dir) {
-            if (!fs.existsSync(dir)) return [];
-            return fs.readdirSync(dir, {withFileTypes:true}).flatMap(entry => {
-              const p = path.join(dir, entry.name);
-              return entry.isDirectory() ? walk(p) : (entry.isFile() && p.endsWith('.js') ? [p] : []);
-            });
-          }
+          const root = process.argv[2];
+          const extensions = new Set(['.js', '.cjs', '.mjs']);
           let patched = 0;
-          for (const file of walk(root)) {
-            const source = fs.readFileSync(file, 'utf8');
-            if (!source.includes('maxBuffer')) continue;
-            const updated = source.replace(/maxBuffer\\s*:\\s*[0-9_]+/g, 'maxBuffer: 67108864');
-            if (updated !== source) {
-              fs.writeFileSync(file, updated);
-              console.log('Raised maxBuffer in', file);
-              patched++;
+          let inspected = 0;
+          function walk(dir) {
+            for (const entry of fs.readdirSync(dir, {withFileTypes:true})) {
+              const file = path.join(dir, entry.name);
+              if (entry.isDirectory()) {
+                if (entry.name !== '.bin') walk(file);
+                continue;
+              }
+              if (!entry.isFile() || !extensions.has(path.extname(file))) continue;
+              inspected++;
+              let source;
+              try { source = fs.readFileSync(file, 'utf8'); } catch { continue; }
+              if (!source.includes('maxBuffer')) continue;
+              const updated = source.replace(/maxBuffer\s*:\s*[0-9_]+/g, 'maxBuffer: 67108864');
+              if (updated !== source) {
+                fs.writeFileSync(file, updated);
+                console.log('Raised maxBuffer in', file);
+                patched++;
+              }
             }
           }
+          walk(root);
+          console.log('Inspected', inspected, 'JS files; patched', patched, 'file(s).');
           if (!patched) {
-            console.error('No maxBuffer option found in Bubblewrap sources under', root);
+            console.error('No numeric maxBuffer option found in global Node modules.');
             process.exit(1);
           }
-          console.log('Updated', patched, 'Bubblewrap source file(s).');
           NODE
 
       - name: Build signed APK
