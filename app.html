@@ -43,7 +43,17 @@
     .ico{display:grid;place-items:center}.ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
     .app{grid-template-rows:minmax(0,1fr)!important}.playerbar,body.has-track .playerbar{display:none!important}
     @media(min-width:761px){aside{grid-row:1/2}}
-    @media(max-width:760px){.app{grid-template-rows:minmax(0,1fr) 52px!important}}
+    @media(max-width:760px){
+      .app{grid-template-rows:minmax(0,1fr) 52px!important}
+      .mobile-auth{gap:8px;min-width:0}
+      .mobile-auth .account-menu{display:block;position:relative;width:auto;padding:0;flex:none}
+      .mobile-auth .avatar-trigger{width:34px;height:34px}
+      .mobile-auth .dropdown{display:none;position:absolute;right:0;left:auto;top:calc(100% + 9px);min-width:210px;z-index:1200}
+      .mobile-auth .account-menu.open .dropdown{display:grid}
+      .mobile-auth .account-menu:hover .dropdown{display:none}
+      .mobile-auth .account-menu.open:hover .dropdown{display:grid}
+      .mobile-auth .dropdown button{min-height:42px}
+    }
   /* Compact navigation and player chrome on narrow Android screens */
     @media(max-width:430px){
       aside{padding:2px 5px!important}
@@ -124,6 +134,33 @@
       const avatarTrigger = document.getElementById('avatarTrigger');
       const accountStatus = document.getElementById('accountStatus');
       const mobileAuth = document.getElementById('mobileAuth');
+      const accountMenu = document.getElementById('accountMenu');
+      const accountHome = document.querySelector('.brand-row');
+      const mobileAccountQuery = window.matchMedia('(max-width:760px)');
+      function placeAccountMenu(){
+        if(!accountMenu||!mobileAuth||!accountHome)return;
+        if(mobileAccountQuery.matches) mobileAuth.appendChild(accountMenu);
+        else accountHome.appendChild(accountMenu);
+        accountMenu.classList.remove('open');
+        if(avatarTrigger) avatarTrigger.setAttribute('aria-expanded','false');
+      }
+      placeAccountMenu();
+      mobileAccountQuery.addEventListener?.('change',placeAccountMenu);
+      if(avatarTrigger){
+        avatarTrigger.setAttribute('aria-haspopup','true');
+        avatarTrigger.setAttribute('aria-expanded','false');
+        avatarTrigger.addEventListener('click',()=>{
+          if(!mobileAccountQuery.matches)return;
+          const opened=accountMenu.classList.toggle('open');
+          avatarTrigger.setAttribute('aria-expanded',String(opened));
+        });
+      }
+      document.addEventListener('click',event=>{
+        if(mobileAccountQuery.matches&&accountMenu&&!accountMenu.contains(event.target)){
+          accountMenu.classList.remove('open');
+          avatarTrigger?.setAttribute('aria-expanded','false');
+        }
+      });
       async function refreshAccountStatus(){
         if(!accountStatus) return;
         accountStatus.replaceChildren();
@@ -151,36 +188,11 @@
             }catch(error){label.textContent='Не удалось выйти: '+error.message;logout.disabled=false;}
           });
           accountStatus.appendChild(logout);
-          if(mobileAuth){
-            mobileAuth.replaceChildren();
-            const mobileLabel=document.createElement('span');
-            mobileLabel.textContent=account.name||account.email||'Аккаунт';
-            const mobileLogout=document.createElement('button');
-            mobileLogout.type='button';mobileLogout.textContent='Выйти';
-            mobileLogout.addEventListener('click',async()=>{
-              mobileLogout.disabled=true;
-              try{
-                const result=await fetch('/auth/logout',{method:'POST',credentials:'include'});
-                if(!result.ok) throw new Error('HTTP '+result.status);
-                if(avatarTrigger) avatarTrigger.innerHTML='<span class="avatar-mark">D</span>';
-                await refreshAccountStatus();
-              }catch(error){mobileLogout.textContent='Ошибка';mobileLogout.disabled=false;}
-            });
-            mobileAuth.append(mobileLabel,mobileLogout);
-          }
         }catch(_){
           const label=document.createElement('span');label.textContent='Не выполнен вход';
           const login=document.createElement('button');login.type='button';login.className='primary';login.textContent='Войти через Google';
           login.addEventListener('click',()=>{window.location.assign('/auth/google');});
           accountStatus.append(label,login);
-          if(mobileAuth){
-            mobileAuth.replaceChildren();
-            const register=document.createElement('button');
-            register.type='button';register.className='primary';
-            register.textContent='Войти / регистрация';
-            register.addEventListener('click',()=>{window.location.assign('/auth/google');});
-            mobileAuth.appendChild(register);
-          }
         }
       }
       refreshAccountStatus();
