@@ -64,7 +64,13 @@
     body.embed .player-wrap>div:last-child>.section-title{margin:0 0 12px!important}
     body.embed .player-wrap>div:last-child>p{font-size:13px;line-height:1.6}
     body.embed .status{color:#c7a6df}
-    #diagnostics{margin-top:18px;padding:14px;border:1px solid #49365c;border-radius:14px;background:#15121d}#diagnostics[hidden]{display:none!important}#diagnosticLog{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,monospace;color:#d9c4e8}.diagnostic-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}\n    .like-video{border:1px solid #704b8c!important;background:#2c2236!important;color:#f5eaff!important}
+    #diagnostics{margin-top:18px;padding:14px;border:1px solid #49365c;border-radius:14px;background:#15121d}#diagnostics[hidden]{display:none!important}#diagnosticLog{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,monospace;color:#d9c4e8}.diagnostic-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}\n    .jam-feedback{position:relative;margin-top:8px;text-align:right}
+    .jam-feedback summary{display:inline-grid;place-items:center;width:34px;height:30px;border:1px solid #49365c;border-radius:9px;color:#dcb7f5;cursor:pointer;list-style:none;font-size:21px;line-height:1}
+    .jam-feedback summary::-webkit-details-marker{display:none}
+    .jam-feedback-menu{position:absolute;right:0;top:34px;z-index:4;display:grid;gap:5px;min-width:180px;padding:7px;background:#21192d;border:1px solid #684a83;border-radius:11px;box-shadow:0 12px 30px #0009}
+    .jam-feedback-menu button{width:100%;text-align:left;padding:9px 11px;background:#30233d;font-size:12px}
+    .jam-feedback-menu span{padding:8px;font-size:12px;color:#d9c4e8}
+    .like-video{border:1px solid #704b8c!important;background:#2c2236!important;color:#f5eaff!important}
     .like-video[aria-pressed=true]{background:#70418b!important;box-shadow:0 0 22px #b65bff55}
     .comment-actions{display:flex;align-items:center;gap:8px;margin-top:8px;color:var(--muted);font-size:12px}
     .recommend-tile{display:grid;grid-template-columns:116px minmax(0,1fr);gap:10px;align-items:center;padding:8px;border-radius:12px;background:#1a1921;cursor:pointer}
@@ -185,6 +191,8 @@
     }
     function writeSaved(key, value) { try { localStorage.setItem(key, value); } catch (_) {} }
     const playlistVideoCache = new Map();
+    const playlistPageTokens = new Map();
+    const playlistLoadingMore = new Set();
     function readPlaylistCache(key) {
       try {
         const value = JSON.parse(readSaved('duosound.cache.' + key) || 'null');
@@ -193,6 +201,18 @@
     }
     function writePlaylistCache(key, data) {
       writeSaved('duosound.cache.' + key, JSON.stringify({ savedAt: Date.now(), data }));
+    }
+    async function fetchPlaylistBatch(playlistId, pageToken = '') {
+      const items = [];
+      let token = pageToken;
+      for (let pageIndex = 0; pageIndex < 2; pageIndex++) {
+        const suffix = token ? '&pageToken=' + encodeURIComponent(token) : '';
+        const page = await api('/api/playlists/' + encodeURIComponent(playlistId) + '/videos?' + suffix.replace(/^&/, ''));
+        items.push(...(page.items || []));
+        token = page.nextPageToken || '';
+        if (!token) break;
+      }
+      return { items, nextPageToken: token };
     }
     async function fetchAllPages(path) {
       const items = [];
@@ -388,8 +408,9 @@
       items.forEach((item, index) => {
         const tile = document.createElement('article');
         tile.className = 'tile';
-        tile.innerHTML = '<img class="thumb" loading="lazy" src="' + escapeAttr(item.thumbnail) + '" alt=""><h3>' + escapeHtml(item.title) + '</h3><p>' + escapeHtml(item.channel) + '</p>';
-        tile.addEventListener('click', () => {
+        tile.innerHTML = '<img class="thumb" loading="lazy" src="' + escapeAttr(item.thumbnail) + '" alt=""><h3>' + escapeHtml(item.title) + '</h3><p>' + escapeHtml(item.channel) + '</p><details class="jam-feedback"><summary aria-label="Оценить видео">⋯</summary><div class="jam-feedback-menu"><button type="button" data-jam-vote="song">Это песня</button><button type="button" data-jam-vote="not_song">Это не песня</button></div></details>';
+        tile.addEventListener('click', (event) => {
+          if (event.target.closest('.jam-feedback')) return;
           finishYoutubeSession(false);
           youtubeQueue = jamPlaylistItems.slice();
           currentQueueIndex = index;
@@ -398,6 +419,24 @@
         container.appendChild(tile);
       });
     }
+    $('jamGrid')?.addEventListener('click', async event => {
+      const voteButton = event.target.closest('[data-jam-vote]');
+      if (!voteButton) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const tile = voteButton.closest('.tile');
+      const index = [...$('jamGrid').children].indexOf(tile);
+      const item = jamPlaylistItems[index];
+      if (!item?.id) return;
+      voteButton.disabled = true;
+      try {
+        await api('/api/jam/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoId: item.id, verdict: voteButton.dataset.jamVote }) });
+        tile.querySelector('.jam-feedback-menu').innerHTML = '<span>' + (voteButton.dataset.jamVote === 'song' ? 'Спасибо! Учтём в рекомендациях.' : 'Поняли, больше не предложим.') + '</span>';
+      } catch (error) {
+        voteButton.disabled = false;
+        status('Не удалось сохранить оценку: ' + error.message);
+      }
+    });
     function renderVideos(container, items) {
       container.innerHTML = '';
       if (!items.length) { container.innerHTML = '<div class="empty">Ничего не найдено.</div>'; return; }
@@ -894,26 +933,81 @@
         $('playlistsGrid').innerHTML = '<div class="empty">' + escapeHtml(error.message) + '<br>Сначала войди через Google.</div>';
       }
     }
+    async function loadMorePlaylistVideos() {
+      const playlistId = selectedPlaylistId;
+      const token = playlistPageTokens.get(playlistId) || '';
+      if (!token || playlistLoadingMore.has(playlistId)) return;
+      playlistLoadingMore.add(playlistId);
+      const button = $('loadMorePlaylistVideos');
+      if (button) { button.disabled = true; button.textContent = 'Загружаем…'; }
+      try {
+        const batch = await fetchPlaylistBatch(playlistId, token);
+        const videos = playlistVideoCache.get(playlistId) || [];
+        const seen = new Set(videos.map(item => item.id));
+        const fresh = batch.items.filter(item => !seen.has(item.id));
+        const updated = videos.concat(fresh);
+        playlistVideoCache.set(playlistId, updated);
+        playlistPageTokens.set(playlistId, batch.nextPageToken || '');
+        writePlaylistCache('playlist:' + playlistId, updated);
+        youtubeQueue = updated.slice();
+        renderVideos($('playlistVideoCards'), updated);
+        persistPlayback();
+        publishQueue();
+        renderPlaylistLoadMore();
+      } catch (error) {
+        if (button) { button.disabled = false; button.textContent = 'Повторить загрузку'; }
+        status('Не удалось загрузить следующую сотню: ' + error.message);
+      } finally {
+        playlistLoadingMore.delete(playlistId);
+      }
+    }
+    function renderPlaylistLoadMore() {
+      let button = $('loadMorePlaylistVideos');
+      const host = $('playlistVideos');
+      if (!host) return;
+      if (!button) {
+        button = document.createElement('button');
+        button.id = 'loadMorePlaylistVideos';
+        button.className = 'ghost';
+        button.type = 'button';
+        button.style.margin = '18px auto';
+        button.addEventListener('click', loadMorePlaylistVideos);
+        host.appendChild(button);
+      }
+      const hasMore = !!playlistPageTokens.get(selectedPlaylistId);
+      button.classList.toggle('hidden', !hasMore);
+      button.disabled = false;
+      button.textContent = 'Загрузить ещё 100 песен';
+    }
     async function loadPlaylist(playlist, force = false) {
       selectedPlaylistId=playlist.id;
       writeSaved('duosound.youtube.playlist-id.v1',playlist.id);
       showPage('playlist');
       $('playlistTitle').textContent = playlist.title;
-      $('playlistVideos').innerHTML = '<div class="player-actions"><button class="primary" id="playWholePlaylist">▶ Слушать плейлист</button><button class="ghost" id="shuffleWholePlaylist">🔀 Перемешать плейлист</button></div><div class="grid" id="playlistVideoCards"></div>';
+      $('playlistVideos').innerHTML = '<div class="player-actions"><button class="primary" id="playWholePlaylist">▶ Слушать плейлист</button><button class="ghost" id="shuffleWholePlaylist">🔀 Перемешать плейлист</button></div><div class="grid" id="playlistVideoCards"></div><button class="ghost" id="loadMorePlaylistVideos" style="margin:18px auto">Загрузить ещё 100 песен</button>';
+      $('loadMorePlaylistVideos').addEventListener('click', loadMorePlaylistVideos);
       try {
         let videos = !force ? (playlistVideoCache.get(playlist.id) || readPlaylistCache('playlist:' + playlist.id)) : null;
-        if (!videos) {
-          $('playlistVideoCards').innerHTML = '<div class="empty">Загружаем все треки плейлиста...</div>';
-          videos = await fetchAllPages('/api/playlists/' + encodeURIComponent(playlist.id) + '/videos');
+        if (videos) {
+          playlistVideoCache.set(playlist.id, videos);
+          // Legacy caches may contain the entire playlist; fetch a token only when the cache is empty.
+          playlistPageTokens.set(playlist.id, '');
+        } else {
+          $('playlistVideoCards').innerHTML = '<div class="empty">Загружаем первые 100 песен…</div>';
+          const batch = await fetchPlaylistBatch(playlist.id);
+          videos = batch.items;
+          playlistPageTokens.set(playlist.id, batch.nextPageToken || '');
           playlistVideoCache.set(playlist.id, videos);
           writePlaylistCache('playlist:' + playlist.id, videos);
         }
-        youtubeQueue = videos;
+        youtubeQueue = videos.slice();
         renderVideos($('playlistVideoCards'), videos);
         persistPlayback();
         publishQueue();
+        renderPlaylistLoadMore();
         $('playWholePlaylist').addEventListener('click', () => {currentQueueIndex=-1;playQueueIndex(0);});
         $('shuffleWholePlaylist').addEventListener('click', () => {
+          youtubeQueue = videos.slice();
           for (let i = youtubeQueue.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [youtubeQueue[i], youtubeQueue[j]] = [youtubeQueue[j], youtubeQueue[i]];
