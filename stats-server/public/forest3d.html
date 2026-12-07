@@ -1114,7 +1114,7 @@ const $ = id => document.getElementById(id);
 function applyForestQuality() {
   renderer.shadowMap.enabled = shadowsEnabled;
   scene.traverse((object) => {
-    if (object.isPoints || object.isInstancedMesh) {
+    if (object.isPoints) {
       if (object.userData.duoQualityWasVisible === undefined) object.userData.duoQualityWasVisible = object.visible;
       object.visible = detailsEnabled && object.userData.duoQualityWasVisible;
     }
