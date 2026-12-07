@@ -109,8 +109,8 @@
       html,body{min-height:100%;overscroll-behavior-y:contain}
       body.embed .layout{display:flex;flex-direction:column;min-height:100dvh}
       body.embed>.layout>aside{order:2;position:sticky;bottom:0;z-index:20;padding:7px max(8px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));background:#100d18f5;border-top:1px solid #49365c;border-bottom:0}
-      body.embed .nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
-      body.embed .nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 4px;font-size:11px;min-height:54px}
+      body.embed .nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+      body.embed .nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px 3px;font-size:10px;min-height:46px;white-space:nowrap}
       body.embed .nav .ico{margin:0}
       body.embed main{order:1;flex:1;padding:12px 12px calc(18px + env(safe-area-inset-bottom))}
       body.embed .player-wrap{display:flex;flex-direction:column;gap:14px}
@@ -130,7 +130,7 @@
     }
     @media(max-width:380px){
       body.embed .player-actions{grid-template-columns:1fr}
-      body.embed .nav button{font-size:10px}
+      body.embed .nav button{font-size:9px;min-height:42px;padding:5px 2px}
     }
     /* YouTube sets a fixed height=390 on its iframe; let the aspect ratio decide instead */
     .video,iframe.video{height:auto!important;min-height:0!important}
