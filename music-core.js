@@ -140,6 +140,7 @@
       return played;
     },
     async next() {
+      if (queue.length) return this.playNext();
       if (!current) return this.playNext();
       const adapter = adapters.get(current.source);
       if (!adapter || typeof adapter.next !== 'function') throw new Error('Next is not supported for source: ' + current.source);
