@@ -123,11 +123,12 @@ jobs:
             const original = cp[name];
             if (typeof original !== 'function') continue;
             cp[name] = function (...args) {
-              const last = args[args.length - 1];
-              if (last && typeof last === 'object' && !Array.isArray(last)) {
-                args[args.length - 1] = { ...last, maxBuffer: Math.max(last.maxBuffer || 0, LIMIT) };
+              const callbackIndex = typeof args[args.length - 1] === 'function' ? args.length - 1 : args.length;
+              const optionsIndex = callbackIndex - 1;
+              if (optionsIndex >= 0 && args[optionsIndex] && typeof args[optionsIndex] === 'object' && !Array.isArray(args[optionsIndex])) {
+                args[optionsIndex] = { ...args[optionsIndex], maxBuffer: Math.max(args[optionsIndex].maxBuffer || 0, LIMIT) };
               } else {
-                args.push({ maxBuffer: LIMIT });
+                args.splice(callbackIndex, 0, { maxBuffer: LIMIT });
               }
               return original.apply(this, args);
             };
