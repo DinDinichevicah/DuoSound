@@ -770,7 +770,7 @@
       pendingYoutubeAction = null;
       try { action(); } catch (error) { status('Не удалось запустить видео: ' + error.message); }
     }
-    function publishQueue(){persistPlayback();postToParent({type:'duosound:queue',items:youtubeQueue.slice(0,50),current:currentVideoId});renderQueue();try{syncVideoSide();}catch(_){}}
+    function publishQueue(){persistPlayback();postToParent({type:'duosound:queue',source:'youtube',items:youtubeQueue.slice(0,50),current:currentVideoId,currentIndex:currentQueueIndex});renderQueue();try{syncVideoSide();}catch(_){}}
     // DuoSound owns queue progression so one unembeddable item cannot stall a playlist.
     function playQueueIndex(index){
       if(!Number.isInteger(index)||index<0||index>=youtubeQueue.length)return false;
