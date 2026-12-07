@@ -6,6 +6,12 @@
 <title>DuoSound — 3D лес (тест)</title>
 <style>
   body { margin: 0; background: #16261f; color: #dfe; font-family: system-ui, sans-serif; overflow: hidden; }
+  /* Чистое полотно леса: пользователю оставлен только полноэкранный режим. */
+  #ui,#legend,#help,#box,#tip { display:none !important; }
+  #bar { left:50%; right:auto; bottom:14px; transform:translateX(-50%); width:auto; padding:0; background:transparent; }
+  #bar > *:not(.row), #bar .row > *:not(#fsBtn) { display:none !important; }
+  #bar .row { justify-content:center; }
+  #bar #fsBtn { display:block; padding:10px 16px; border:1px solid #625071; border-radius:12px; color:#f4eaff; background:rgba(24,20,34,.88); backdrop-filter:blur(14px); font-size:13px; }
   #ui { position: fixed; top: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; z-index: 2; }
   #ui input, #ui select, #ui button { padding: 6px; border-radius: 6px; border: 0; }
   #info { font-size: 13px; opacity: .85; margin-left: auto; }
@@ -560,8 +566,9 @@ scene.background = new THREE.Color(0x111629);
 scene.fog = new THREE.Fog(0x17243a, 80, 220);
 const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 1500);
 camera.position.set(0, 30, 60);
-const renderer = new THREE.WebGLRenderer({ antialias: !lowMemoryDevice, powerPreference: 'low-power' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, lowMemoryDevice ? 1 : 1.5));
+const compactRender = matchMedia('(max-width: 760px)').matches;
+const renderer = new THREE.WebGLRenderer({ antialias: !lowMemoryDevice && !compactRender, powerPreference: 'low-power' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, compactRender ? 1.25 : 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = shadowsEnabled;
 renderer.shadowMap.type = THREE.BasicShadowMap;
@@ -657,7 +664,7 @@ try {
     import('three/addons/postprocessing/OutputPass.js'),
   ]);
   composer = new EffectComposer(renderer);
-  composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  composer.setPixelRatio(Math.min(devicePixelRatio, compactRender ? 1.25 : 1.75));
   composer.setSize(innerWidth, innerHeight);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.5, 1.0));
@@ -682,7 +689,7 @@ const hemi = new THREE.HemisphereLight(0xb9cbf5, 0x1b3a35, 0.6);   // мягки
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffc98f, 1.55);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(compactRender ? 1024 : 2048, compactRender ? 1024 : 2048);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.06;
 scene.add(sun);
@@ -1082,7 +1089,7 @@ function setForestActive(active) {
 function loop(now) {
   forestFrame = 0;
   if (!forestVisible || document.hidden) return;
-  if (now - lastForestRender >= 33) {
+  if (now - lastForestRender >= (compactRender ? 42 : 33)) {
     const dt = Math.min(0.1, clock.getDelta());
     moveCamera(dt);
     stepFly(now);
