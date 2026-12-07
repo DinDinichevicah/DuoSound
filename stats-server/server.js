@@ -443,7 +443,7 @@ app.put('/api/preferences', requireSession, async (req, res) => {
 
 
 const jamCache = new Map();
-const JAM_ALGORITHM_VERSION = 4;
+const JAM_ALGORITHM_VERSION = 5;
 app.get('/api/jam', requireSession, async (req, res) => {
   const userId = req.duoSession.google_id;
   const forceRefresh = req.query.refresh === '1';
@@ -696,12 +696,17 @@ app.get('/api/jam', requireSession, async (req, res) => {
     const videoDetails = new Map();
     for (let index = 0; index < candidateIds.length; index += 50) {
       const response = await youtube.videos.list({
-        part: 'contentDetails',
+        part: 'snippet,contentDetails',
         id: candidateIds.slice(index, index + 50).join(','),
         maxResults: 50
       });
       for (const video of response.data.items || []) {
-        videoDetails.set(video.id, video.contentDetails?.duration || '');
+        videoDetails.set(video.id, {
+          duration: video.contentDetails?.duration || '',
+          categoryId: String(video.snippet?.categoryId || ''),
+          description: String(video.snippet?.description || '').slice(0, 4000),
+          tags: Array.isArray(video.snippet?.tags) ? video.snippet.tags.slice(0, 30).join(' ') : ''
+        });
       }
     }
     const parseDuration = duration => {
@@ -710,10 +715,32 @@ app.get('/api/jam', requireSession, async (req, res) => {
       return Number(match[1] || 0) * 3600 +
         Number(match[2] || 0) * 60 + Number(match[3] || 0);
     };
+    const classifyMusic = (candidate, details) => {
+      const title = normalize(candidate.title);
+      const channel = normalize(candidate.channel);
+      const description = normalize(details.description || '');
+      const tags = normalize(details.tags || '');
+      const text = title + ' ' + channel + ' ' + description + ' ' + tags;
+      const negative = /\b(gameplay|walkthrough|let'?s play|speedrun|review|reaction|trailer|teaser|podcast|interview|commentary|news|tutorial|how to|meme|compilation|highlights|stream|full episode|episode)\b|\b(gta|grand theft auto)\b|прохождение|геймплей|реакци|обзор|трейлер|подкаст|интервью|новости|обучение|нарезка|стрим|серия/i;
+      if (negative.test(text)) return { isMusic: false, confidence: 0, reason: 'non_music_context' };
+      let score = 0;
+      const signals = [];
+      if (details.categoryId === '10') { score += 6; signals.push('music_category'); }
+      if (/\b(official audio|official music video|music video|lyrics|lyric video|visualizer|audio|single|album|remix|live performance|acoustic|cover|karaoke|topic|vevo)\b/.test(text)) { score += 3; signals.push('music_metadata'); }
+      if (/\b(official|vevo|topic|records|music|audio)\b/.test(channel)) { score += 1.5; signals.push('music_channel'); }
+      if (/\b(song|track|album|artist|singer|music|lyrics|музыка|песня|альбом|исполнитель|клип)\b/.test(text)) { score += 1.5; signals.push('music_terms'); }
+      if (Number(details.durationSeconds) >= 60) score += 0.5;
+      return { isMusic: score >= 3, confidence: Math.min(0.99, score / 12), reason: signals.join(',') || 'weak_music_signals' };
+    };
     for (const [id, candidate] of candidates) {
-      const seconds = parseDuration(videoDetails.get(id));
+      const details = videoDetails.get(id) || {};
+      const seconds = parseDuration(details.duration);
+      const classification = classifyMusic(candidate, { ...details, durationSeconds: seconds });
+      candidate.musicConfidence = classification.confidence;
+      candidate.musicReason = classification.reason;
       if (!seconds || seconds <= 180 ||
-          /#shorts|\bshorts\b|#шортс|\bшортс\b/i.test(candidate.title)) {
+          /#shorts|\bshorts\b|#шортс|\bшортс\b/i.test(candidate.title) ||
+          !classification.isMusic) {
         candidates.delete(id);
       }
     }
