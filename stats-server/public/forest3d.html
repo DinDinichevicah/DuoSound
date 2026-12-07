@@ -561,7 +561,15 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;  // мягкие края те
 document.body.appendChild(renderer.domElement);
 
 // ================= СУМЕРЕЧНОЕ НЕБО =================
-const skyUniforms = { uTime: { value: 0 } };
+// цвета неба меняются со временем суток (их задаёт applySun ниже); число — яркость в линейных единицах
+let dayAmt = 0;   // 0 — ночь, 1 — день
+const skyUniforms = {
+  uTime: { value: 0 }, uNight: { value: 1 },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uLow: { value: new THREE.Vector3(0.025, 0.035, 0.085) },    // цвет у горизонта
+  uHigh: { value: new THREE.Vector3(0.20, 0.16, 0.34) },      // цвет вверху
+  uGlow: { value: new THREE.Vector3(0, 0, 0) },               // сияние вокруг солнца
+};
 const skyVertexShader = [
   "varying vec3 vWorldDirection;",
   "void main() {",
@@ -572,20 +580,27 @@ const skyVertexShader = [
 ].join("\n");
 const skyFragmentShader = [
   "uniform float uTime;",
+  "uniform float uNight;",
+  "uniform vec3 uSunDir;",
+  "uniform vec3 uLow;",
+  "uniform vec3 uHigh;",
+  "uniform vec3 uGlow;",
   "varying vec3 vWorldDirection;",
   "void main() {",
   "  vec3 dir = normalize(vWorldDirection);",
   "  float horizon = smoothstep(-0.18, 0.72, dir.y);",
-  "  vec3 sky = mix(vec3(0.025, 0.035, 0.085), vec3(0.20, 0.16, 0.34), horizon);",
-  "  sky = mix(sky, vec3(0.055, 0.19, 0.25), smoothstep(0.02, 0.42, dir.y) * 0.42);",
+  "  vec3 sky = mix(uLow, uHigh, horizon);",
+  "  sky = mix(sky, vec3(0.055, 0.19, 0.25), smoothstep(0.02, 0.42, dir.y) * 0.42 * uNight);",
+  "  float sd = max(dot(dir, normalize(uSunDir)), 0.0);",
+  "  sky += uGlow * (pow(sd, 5.0) * 0.45 + pow(sd, 48.0) * 0.9 + smoothstep(0.9993, 0.9998, sd) * 2.0);",
   "  float wave = dir.x * 5.2 + sin(dir.z * 5.0 + uTime * 0.16) * 1.25;",
   "  float curtainY = 0.27 + 0.075 * sin(wave);",
   "  float band = 1.0 - smoothstep(0.0, 0.19, abs(dir.y - curtainY));",
   "  float folds = 0.35 + 0.65 * (0.5 + 0.5 * sin(dir.x * 17.0 + dir.z * 9.0 + uTime * 0.32));",
   "  vec3 aurora = mix(vec3(0.04, 0.78, 0.55), vec3(0.34, 0.28, 0.88), 0.5 + 0.5 * sin(wave * 0.7));",
-  "  sky += aurora * band * folds * 0.42;",
+  "  sky += aurora * band * folds * 0.42 * uNight;",
   "  float haze = exp(-abs(dir.y + 0.025) * 12.0) * 0.10;",
-  "  sky += vec3(0.16, 0.25, 0.38) * haze;",
+  "  sky += vec3(0.16, 0.25, 0.38) * haze * uNight;",
   "  gl_FragColor = vec4(sky, 1.0);",
   "}"
 ].join("\n");
@@ -623,19 +638,6 @@ const moonHalo = new THREE.Mesh(new THREE.SphereGeometry(18, 24, 16), new THREE.
 moonHalo.position.copy(moon.position);
 scene.add(moonHalo);
 
-// Тонкие лучи сквозь кроны
-const lightRays = new THREE.Group();
-for (let i = 0; i < 3; i++) {
-  const ray = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.12, 1.8 + (i % 3) * 0.5, 38 + (i % 2) * 8, 12, 1, true),
-    new THREE.MeshBasicMaterial({ color: i % 2 ? 0x8be8c7 : 0xb1a5ff, transparent: true, opacity: 0.012, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-  );
-  ray.position.set((i - 1) * 16, 23 + (i % 2) * 5, -12 + (i % 3) * 13);
-  ray.rotation.z = (i - 1) * 0.035;
-  ray.rotation.x = (i % 2 ? 1 : -1) * 0.08;
-  lightRays.add(ray);
-}
-scene.add(lightRays);
 
 // свечение: яркие места (светящиеся листья и частицы) растекаются светом; если эффект не загрузился, лес рисуется как обычно
 let composer = null;
@@ -681,24 +683,38 @@ scene.add(sun);
 // чтобы посмотреть другое время, открой forest3d.html?hour=18 (число от 0 до 24)
 let sunDist = 100;   // расстояние до солнца; растёт вместе с лесом
 const SUN_NOON = new THREE.Color(0xfff1da), SUN_LOW = new THREE.Color(0xff9a58), SUN_NIGHT = new THREE.Color(0x9fb8f0);
+// три набора цветов неба: ночь, закат/рассвет и день (низ у горизонта, верх над головой)
+const SKY_NIGHT = { low: new THREE.Vector3(0.025, 0.035, 0.085), high: new THREE.Vector3(0.20, 0.16, 0.34) };
+const SKY_DUSK = { low: new THREE.Vector3(0.90, 0.30, 0.12), high: new THREE.Vector3(0.025, 0.03, 0.14) };
+const SKY_DAY = { low: new THREE.Vector3(0.50, 0.64, 0.80), high: new THREE.Vector3(0.04, 0.17, 0.50) };
+const NIGHT_FOG = new THREE.Color(0x17243a), _fogDay = new THREE.Color(), _mix = new THREE.Vector3();
 function applySun() {
   const q = new URLSearchParams(location.search).get('hour'), now = new Date();
   const h = q !== null && q !== '' && !isNaN(Number(q)) ? Number(q) : now.getHours() + now.getMinutes() / 60;
-  const t = (h - 6) / 13, day = t >= 0 && t <= 1, s = day ? Math.sin(t * Math.PI) : 0;
-  let dir;
-  if (day) {
-    dir = new THREE.Vector3(Math.cos(t * Math.PI), 0.22 + 0.7 * s, 0.45);   // с востока на запад, в полдень выше всего
-    sun.color.copy(SUN_LOW).lerp(SUN_NOON, Math.min(1, s * 1.6));            // у горизонта оранжевое, днём почти белое
-    sun.intensity = 0.9 + 0.8 * s;
-    hemi.intensity = 0.5 + 0.25 * s;
-  } else {
-    dir = new THREE.Vector3(-0.6, 0.6, 0.4);                                 // ночью тени от «луны»
-    sun.color.copy(SUN_NIGHT); sun.intensity = 0.4; hemi.intensity = 0.5;
-  }
+  const t = (h - 5.5) / 14, up = t >= 0 && t <= 1, s = up ? Math.sin(t * Math.PI) : 0;   // солнце над горизонтом с 5:30 до 19:30
+  dayAmt = THREE.MathUtils.smoothstep(h, 5.5, 8) * (1 - THREE.MathUtils.smoothstep(h, 17.5, 20));   // плавный переход день ↔ ночь
+  const low = 1 - Math.min(1, s * 2.2);   // 1 — солнце у горизонта, 0 — высоко
+  const dir = up ? new THREE.Vector3(Math.cos(t * Math.PI), 0.12 + 0.75 * s, 0.45)   // с востока на запад, в полдень выше всего
+    : new THREE.Vector3(-0.6, 0.6, 0.4);                                              // ночью тени от «луны»
+  // свет: у горизонта оранжевый, днём почти белый, ночью холодный
+  sun.color.copy(SUN_NIGHT).lerp(SUN_LOW.clone().lerp(SUN_NOON, Math.min(1, s * 1.6)), dayAmt);
+  sun.intensity = 0.4 + (0.5 + 0.8 * s) * dayAmt;
+  hemi.intensity = 0.5 + 0.25 * s * dayAmt;
+  // небо
+  skyUniforms.uLow.value.copy(SKY_NIGHT.low).lerp(_mix.copy(SKY_DUSK.low).lerp(SKY_DAY.low, 1 - low), dayAmt);
+  skyUniforms.uHigh.value.copy(SKY_NIGHT.high).lerp(_mix.copy(SKY_DUSK.high).lerp(SKY_DAY.high, 1 - low), dayAmt);
+  skyUniforms.uGlow.value.set(1.0, 0.55 + 0.4 * (1 - low), 0.25 + 0.55 * (1 - low)).multiplyScalar(up ? dayAmt : 0);
+  skyUniforms.uSunDir.value.copy(dir).normalize();
+  skyUniforms.uNight.value = 1 - dayAmt;
+  // туман и далёкая земля окрашиваются в цвет горизонта, чтобы лес мягко растворялся в небе
+  const L = skyUniforms.uLow.value;
+  scene.fog.color.copy(NIGHT_FOG).lerp(_fogDay.setRGB(L.x * 0.92, L.y * 0.92, L.z * 0.92), dayAmt);
+  farGround.material.color.copy(scene.fog.color);
+  // луна и её свет только ночью
+  moon.visible = moonHalo.visible = dayAmt < 0.5;
+  moonLight.intensity = 0.48 * (1 - dayAmt);
   sun.position.copy(dir.normalize().multiplyScalar(sunDist));
 }
-applySun();
-setInterval(applySun, 60000);
 const moonLight = new THREE.DirectionalLight(0x9eb9ed, 0.48);
 moonLight.position.copy(moon.position);
 scene.add(moonLight);
@@ -716,13 +732,24 @@ const groundTex = (() => {
     g.fillStyle = rnd() < 0.5 ? 'rgba(125,195,145,0.07)' : 'rgba(8,28,28,0.10)';
     g.beginPath(); g.ellipse(x, y, rad, rad * (0.5 + rnd() * 0.5), rnd() * 3, 0, Math.PI * 2); g.fill();
   }
+  g.globalCompositeOperation = 'destination-in';   // края круга плавно становятся прозрачными
+  const fade = g.createRadialGradient(512, 512, 0, 512, 512, 512);
+  fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(0.72, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = fade; g.fillRect(0, 0, 1024, 1024);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 })();
-const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+const ground = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, transparent: true }));
 ground.receiveShadow = true;
 ground.rotation.x = -Math.PI / 2;
 scene.add(ground);
+// далёкая земля до самого горизонта: её цвет задаёт applySun (цвет тумана), поэтому граница с небом незаметна
+const farGround = new THREE.Mesh(new THREE.CircleGeometry(850, 48), new THREE.MeshBasicMaterial({ color: 0x17243a }));
+farGround.rotation.x = -Math.PI / 2;
+farGround.position.y = -0.08;
+scene.add(farGround);
+applySun();
+setInterval(applySun, 60000);
 
 // Подлесок: светящийся мох, грибы и цветы (InstancedMesh — несколько вызовов отрисовки)
 const floorNature = new THREE.Group();
@@ -731,12 +758,12 @@ const natureMossGeo = new THREE.SphereGeometry(1, 8, 5);
 const natureStemGeo = new THREE.CylinderGeometry(0.065, 0.09, 0.38, 7);
 const natureCapGeo = new THREE.SphereGeometry(1, 10, 7);
 const natureFlowerStemGeo = new THREE.CylinderGeometry(0.025, 0.04, 0.48, 6);
-const natureFlowerGeo = new THREE.OctahedronGeometry(0.13, 0);
+const natureFlowerGeo = new THREE.OctahedronGeometry(0.16, 0);
 const natureMossMat = new THREE.MeshStandardMaterial({ color: 0x2f5e48, emissive: 0x123b2b, emissiveIntensity: 0.3, roughness: 0.95 });
 const natureStemMat = new THREE.MeshStandardMaterial({ color: 0xc3e6c8, emissive: 0x174c43, emissiveIntensity: 0.22, roughness: 0.8 });
 const natureCapMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x542c86, emissiveIntensity: 0.45, roughness: 0.55 });
 const natureFlowerStemMat = new THREE.MeshStandardMaterial({ color: 0x9acb9e, roughness: 0.9 });
-const natureFlowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x247f9a, emissiveIntensity: 0.5, roughness: 0.55 });
+const natureFlowerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x247f9a, emissiveIntensity: 0.3, roughness: 0.55 });
 const natureDummy = new THREE.Object3D();
 function placeNature(mesh, index, x, y, z, sx, sy, sz, rotation, color) {
   natureDummy.position.set(x, y, z);
@@ -746,36 +773,90 @@ function placeNature(mesh, index, x, y, z, sx, sy, sz, rotation, color) {
   mesh.setMatrixAt(index, natureDummy.matrix);
   if (color) mesh.setColorAt(index, new THREE.Color(color));
 }
+// пучок травы: 5 изогнутых травинок, у корня темнее, к кончику светлее
+const natureGrassGeo = (() => {
+  const pos = [], col = [];
+  const put = (p, k) => { pos.push(p[0], p[1], p[2]); col.push(k, k, k); };
+  const H = [0.42, 0.3, 0.5, 0.34, 0.26], LEAN = [0.08, 0.12, 0.1, 0.14, 0.06], W = 0.045;
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.2566 + 0.3 * (i % 2), ca = Math.cos(a), sa = Math.sin(a), tx = -sa, tz = ca;
+    const bx = ca * 0.05, bz = sa * 0.05, h = H[i], l = LEAN[i];
+    const bL = [bx - tx * W, 0, bz - tz * W], bR = [bx + tx * W, 0, bz + tz * W];
+    const mx = bx + ca * l * 0.35, mz = bz + sa * l * 0.35, my = h * 0.55;
+    const mL = [mx - tx * W * 0.65, my, mz - tz * W * 0.65], mR = [mx + tx * W * 0.65, my, mz + tz * W * 0.65];
+    const tip = [bx + ca * l, h, bz + sa * l];
+    put(bL, 0.55); put(bR, 0.55); put(mL, 0.85);
+    put(bR, 0.55); put(mR, 0.85); put(mL, 0.85);
+    put(mL, 0.85); put(mR, 0.85); put(tip, 1.15);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+})();
+const natureGrassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+const GRASS_COLORS = [0x2f8f4e, 0x4cbd6b, 0x7ad483, 0x2fa38a, 0x5fae52].map(c => new THREE.Color(c));
+const FLOWER_COLORS = [0xffffff, 0xf6b9d0, 0xf0d58c, 0xb9a7ef, 0x8de4d0, 0xffa8a0];
+const _grassCol = new THREE.Color();
+
 function rebuildFloorNature(radius) {
   for (const child of [...floorNature.children]) {
     floorNature.remove(child);
     if (child.isInstancedMesh) child.dispose();
   }
   const rr = rng(0xD0050A);
-  const moss = new THREE.InstancedMesh(natureMossGeo, natureMossMat, 60);
-  const mushroomStems = new THREE.InstancedMesh(natureStemGeo, natureStemMat, 18);
-  const mushroomCaps = new THREE.InstancedMesh(natureCapGeo, natureCapMat, 18);
-  const flowerStems = new THREE.InstancedMesh(natureFlowerStemGeo, natureFlowerStemMat, 30);
-  const flowerHeads = new THREE.InstancedMesh(natureFlowerGeo, natureFlowerMat, 30);
-  for (let i = 0; i < 60; i++) {
-    const a = rr() * Math.PI * 2, r = radius * (0.12 + 0.82 * Math.sqrt(rr()));
-    placeNature(moss, i, Math.cos(a) * r, 0.025, Math.sin(a) * r, 0.45 + rr() * 0.55, 0.02, 0.3 + rr() * 0.25, a);
+  // количество растёт вместе с лесом, чтобы плотность оставалась одинаковой
+  const area = radius * radius;
+  const nGrass = Math.min(7000, Math.max(500, Math.floor(area * 1.4)));
+  const nFlow = Math.min(900, Math.max(60, Math.floor(area * 0.22)));
+  const nShroom = Math.min(60, Math.max(14, Math.floor(radius * 0.7)));
+  const nMoss = Math.min(160, Math.max(60, Math.floor(radius * 3)));
+  // растительность растёт пятнами: сначала выбираем центры «полян», потом большая часть кладётся вокруг них
+  const centers = [];
+  for (let i = 0; i < Math.max(10, Math.floor(radius * 1.2)); i++) {
+    const a = rr() * Math.PI * 2, r = radius * Math.sqrt(rr());
+    centers.push([Math.cos(a) * r, Math.sin(a) * r, 2 + rr() * 5]);
   }
-  for (let i = 0; i < 18; i++) {
-    const a = rr() * Math.PI * 2, r = radius * (0.1 + 0.84 * Math.sqrt(rr()));
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+  const spot = (clump) => {
+    if (clump) {
+      const c = centers[(rr() * centers.length) | 0];
+      const x = c[0] + (rr() + rr() + rr() - 1.5) * c[2], z = c[1] + (rr() + rr() + rr() - 1.5) * c[2];
+      if (Math.hypot(x, z) < radius) return [x, z];
+    }
+    const a = rr() * Math.PI * 2, r = radius * Math.sqrt(rr());
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  };
+  const moss = new THREE.InstancedMesh(natureMossGeo, natureMossMat, nMoss);
+  const mushroomStems = new THREE.InstancedMesh(natureStemGeo, natureStemMat, nShroom);
+  const mushroomCaps = new THREE.InstancedMesh(natureCapGeo, natureCapMat, nShroom);
+  const flowerStems = new THREE.InstancedMesh(natureFlowerStemGeo, natureFlowerStemMat, nFlow);
+  const flowerHeads = new THREE.InstancedMesh(natureFlowerGeo, natureFlowerMat, nFlow);
+  const grass = new THREE.InstancedMesh(natureGrassGeo, natureGrassMat, nGrass);
+  grass.receiveShadow = true;      // трава попадает в тень деревьев
+  grass.frustumCulled = false;     // разбросана по всему лесу, не отсекаем по границам
+  for (let i = 0; i < nGrass; i++) {
+    const [x, z] = spot(rr() < 0.7), a = rr() * Math.PI * 2, s = 0.8 + 0.9 * rr();
+    placeNature(grass, i, x, 0.01, z, s, 0.7 + 1.1 * rr(), s, a);
+    grass.setColorAt(i, _grassCol.copy(GRASS_COLORS[(rr() * GRASS_COLORS.length) | 0]).multiplyScalar(0.8 + 0.4 * rr()));
+  }
+  for (let i = 0; i < nMoss; i++) {
+    const [x, z] = spot(false), a = rr() * Math.PI * 2;
+    placeNature(moss, i, x, 0.025, z, 0.45 + rr() * 0.55, 0.02, 0.3 + rr() * 0.25, a);
+  }
+  for (let i = 0; i < nShroom; i++) {
+    const [x, z] = spot(rr() < 0.6), a = rr() * Math.PI * 2;
     const hue = [0x9b79d8, 0x78c6b7, 0xd98cb9, 0xb9a7ef][i % 4];
     placeNature(mushroomStems, i, x, 0.19, z, 1, 1, 1, a);
     placeNature(mushroomCaps, i, x, 0.42, z, 0.28, 0.17, 0.28, a, hue);
   }
-  for (let i = 0; i < 30; i++) {
-    const a = rr() * Math.PI * 2, r = radius * (0.12 + 0.82 * Math.sqrt(rr()));
-    const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    const hue = [0x8de4d0, 0xe9a9d2, 0xa9b8ff, 0xf0d58c][i % 4];
-    placeNature(flowerStems, i, x, 0.24, z, 1, 1, 1, a);
-    placeNature(flowerHeads, i, x, 0.5, z, 1, 1, 1, a, hue);
+  for (let i = 0; i < nFlow; i++) {
+    const [x, z] = spot(rr() < 0.75), a = rr() * Math.PI * 2, s = 0.7 + 0.7 * rr();
+    const hue = FLOWER_COLORS[(rr() * FLOWER_COLORS.length) | 0];
+    placeNature(flowerStems, i, x, 0.24 * s, z, s, s, s, a);
+    placeNature(flowerHeads, i, x, 0.5 * s, z, s, s, s, a, hue);
   }
-  floorNature.add(moss, mushroomStems, mushroomCaps, flowerStems, flowerHeads);
+  floorNature.add(grass, moss, mushroomStems, mushroomCaps, flowerStems, flowerHeads);
   for (const mesh of floorNature.children) {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
@@ -969,10 +1050,7 @@ function updateLOD() {
 
 function animateAtmosphere(t) {
   skyUniforms.uTime.value = t;
-  starMaterial.opacity = 0.66 + 0.12 * Math.sin(t * 0.37);
-  lightRays.children.forEach((ray, i) => {
-    ray.material.opacity = 0.006 + 0.01 * (0.5 + 0.5 * Math.sin(t * 0.22 + i * 0.9));
-  });
+  starMaterial.opacity = (0.66 + 0.12 * Math.sin(t * 0.37)) * (1 - dayAmt);   // звёзды видны только ночью
   for (const song of songs.values()) {
     const ring = song.group.userData.activeRing;
     if (!ring || !ring.visible) continue;
