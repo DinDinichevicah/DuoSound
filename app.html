@@ -254,7 +254,7 @@
         const actions = {
           play: () => { if (playbackState !== 'playing') command('toggle'); },
           pause: () => { if (playbackState === 'playing') command('toggle'); },
-          stop: () => command('toggle'),
+          stop: () => { if (playbackState === 'playing') command('toggle'); },
           nexttrack: () => command('next'),
           previoustrack: () => command('previous'),
           seekto: details => { if (Number.isFinite(details.seekTime)) sendTo(activeSource, { type: 'duosound:command', action: 'seek:' + details.seekTime }); }
