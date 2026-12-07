@@ -1,5 +1,7 @@
 name: Android TWA build
 
+# Собирает APK-файл приложения DuoSound для Android (оболочка вокруг сайта, Trusted Web Activity).
+# Запуск: вкладка Actions → "Android TWA build" → Run workflow. Готовый APK появится внизу страницы запуска, раздел Artifacts.
 on:
   workflow_dispatch:
   push:
@@ -13,9 +15,18 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-twa
+  cancel-in-progress: true
+
+env:
+  SITE: https://duosound.onrender.com
+  KEYSTORE_FILE: android/duosound-upload-key.keystore
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -37,27 +48,82 @@ jobs:
           packages: platform-tools
 
       - name: Install Android packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      # Bubblewrap читает сайт по ссылкам из android/twa-manifest.json, поэтому ждём, пока Render выложит свежие файлы.
+      - name: Wait until the website serves the app icons
         run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          for i in $(seq 1 40); do
+            icon=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/icons/icon-512.png" || true)
+            mask=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/icons/icon-maskable-512.png" || true)
+            manifest=$(curl -s "$SITE/manifest.webmanifest" | grep -c 'icon-512.png' || true)
+            echo "try $i: icon=$icon maskable=$mask manifest_has_png=$manifest"
+            if [ "$icon" = "200" ] && [ "$mask" = "200" ] && [ "$manifest" != "0" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "::error::The website did not serve the PNG icons within 10 minutes. Check the Render deploy."
+          exit 1
 
       - name: Install Bubblewrap
         run: npm install --global @bubblewrap/cli
 
-      - name: Configure Bubblewrap toolchain
-        run: bubblewrap updateConfig --jdkPath="$JAVA_HOME" --androidSdkPath="$ANDROID_HOME"
+      # Без этого файла Bubblewrap задаёт вопросы "Установить JDK?" и в автоматической сборке падает.
+      - name: Configure Bubblewrap without questions
+        run: |
+          mkdir -p "$HOME/.bubblewrap"
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
+          cat "$HOME/.bubblewrap/config.json"
 
       - name: Generate Android project
-        run: bubblewrap update --manifest=android/twa-manifest.json
+        run: bubblewrap update --manifest=android/twa-manifest.json --skipVersionUpgrade
 
-      - name: Build unsigned APK for packaging validation
-        run: bubblewrap build --skipSigning --manifest=android/twa-manifest.json
+      # Ключ подписи. Если в GitHub добавлены секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD, берём настоящий ключ.
+      # Иначе создаём ВРЕМЕННЫЙ тестовый ключ: такой APK ставится на телефон, но следующая сборка будет подписана другим ключом.
+      - name: Prepare signing key
+        id: key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$KEYSTORE_FILE"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "Using the permanent signing key from repository secrets."
+          else
+            keytool -genkeypair -keystore "$KEYSTORE_FILE" -alias duosound -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass duosound-test-key -keypass duosound-test-key -dname "CN=DuoSound Test, O=DuoSound, C=RU"
+            echo "mode=test" >> "$GITHUB_OUTPUT"
+            echo "No signing secrets found: created a temporary TEST key."
+          fi
 
-      - name: Upload APK build output
+      - name: Build signed APK
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
+        run: bubblewrap build --manifest=android/twa-manifest.json
+
+      - name: Show signing fingerprint
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'duosound-test-key' }}
+          MODE: ${{ steps.key.outputs.mode }}
+        run: |
+          FP=$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias duosound -storepass "$KS_PASS" | grep 'SHA256:' | head -1 | sed 's/.*SHA256: *//')
+          {
+            echo "## DuoSound APK"
+            echo "- Signing key: **$MODE**"
+            echo "- SHA-256 fingerprint: \`$FP\`"
+            if [ "$MODE" = "test" ]; then
+              echo "- This APK is signed with a temporary test key. It installs, but a newer build will need the old app to be deleted first."
+            fi
+            echo "- Put the fingerprint into Render as DUOSOUND_ANDROID_SHA256 so the app opens without the browser bar."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: duosound-android-unsigned-validation
+          name: duosound-android-apk
           path: |
-            android/app-release-unsigned.apk
+            android/app-release-signed.apk
             android/app-release-bundle.aab
-          if-no-files-found: warn
-          retention-days: 7
+          if-no-files-found: error
+          retention-days: 30

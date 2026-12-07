@@ -16,6 +16,30 @@ app.use(express.json({ limit: '1mb' }));
 
 // Serve the complete DuoSound website and API from the same origin.
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'app.html')));
+
+// PWA / Android (TWA) files. They are routed explicitly so the content type is always right
+// and the service worker is never cached by the browser (updates must reach users at once).
+app.get('/manifest.webmanifest', (req, res) => {
+  res.type('application/manifest+json');
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.sendFile(path.join(__dirname, 'public', 'manifest.webmanifest'));
+});
+app.get('/sw.js', (req, res) => {
+  res.type('application/javascript');
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'public', 'sw.js'));
+});
+// Digital Asset Links: tells Android that the app com.duosound.app is allowed to open this site as a
+// full-screen app (no browser bar). express.static ignores the ".well-known" folder, so it is served here.
+// The fingerprint of the app signing key is set in Render as DUOSOUND_ANDROID_SHA256 (several, separated by commas).
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const fingerprints = (process.env.DUOSOUND_ANDROID_SHA256 || '').split(',').map((value) => value.trim().toUpperCase()).filter((value) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(value));
+  res.set('Cache-Control', 'public, max-age=300');
+  res.json(fingerprints.length ? [{
+    relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: 'com.duosound.app', sha256_cert_fingerprints: fingerprints },
+  }] : []);
+});
 app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html' }));
 
 const allowedOrigins = [...new Set([

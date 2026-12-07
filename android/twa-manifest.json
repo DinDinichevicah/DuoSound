@@ -11,7 +11,7 @@
   "navigationColorDark": "#101116",
   "backgroundColor": "#101116",
   "startUrl": "/?source=android",
-  "iconUrl": "https://duosound.onrender.com/icons/duosound.svg",
+  "iconUrl": "https://duosound.onrender.com/icons/icon-512.png",
   "webManifestUrl": "https://duosound.onrender.com/manifest.webmanifest",
   "fallbackType": "customtabs",
   "enableNotifications": false,
@@ -24,5 +24,6 @@
     "path": "./duosound-upload-key.keystore",
     "alias": "duosound"
   },
-  "fingerprints": []
+  "fingerprints": [],
+  "maskableIconUrl": "https://duosound.onrender.com/icons/icon-maskable-512.png"
 }

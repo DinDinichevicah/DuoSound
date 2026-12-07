@@ -7,6 +7,7 @@ on:
       - 'manifest.webmanifest'
       - 'sw.js'
       - 'icons/**'
+      - 'android/**'
       - 'youtube.html'
       - 'index.html'
       - 'forest3d.html'
@@ -23,6 +24,7 @@ on:
       - 'manifest.webmanifest'
       - 'sw.js'
       - 'icons/**'
+      - 'android/**'
       - 'youtube.html'
       - 'index.html'
       - 'forest3d.html'
@@ -58,6 +60,12 @@ jobs:
       - name: Run forest tooling tests
         working-directory: stats-server
         run: npm run test:forest
+      - name: Run music core tests
+        working-directory: stats-server
+        run: npm run test:music-core
+      - name: Run Android packaging tests
+        working-directory: stats-server
+        run: npm run test:android
       - name: Capture forest screenshots
         working-directory: stats-server
         run: npm run shots
