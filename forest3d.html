@@ -1106,11 +1106,15 @@ addEventListener('resize', () => {
 });
 
 // ================= ИНТЕРФЕЙС =================
+const $ = id => document.getElementById(id);
 
 function applyForestQuality() {
   renderer.shadowMap.enabled = shadowsEnabled;
   scene.traverse((object) => {
-    if (object.isPoints || object.isInstancedMesh) {\n      if (object.userData.duoQualityWasVisible === undefined) object.userData.duoQualityWasVisible = object.visible;\n      object.visible = detailsEnabled && object.userData.duoQualityWasVisible;\n    }
+    if (object.isPoints || object.isInstancedMesh) {
+      if (object.userData.duoQualityWasVisible === undefined) object.userData.duoQualityWasVisible = object.visible;
+      object.visible = detailsEnabled && object.userData.duoQualityWasVisible;
+    }
   });
   const shadowsButton = $('shadowsBtn');
   const detailsButton = $('detailsBtn');
@@ -1136,7 +1140,6 @@ $('detailsBtn').addEventListener('click', () => {
 applyForestQuality();
 
 
-const $ = id => document.getElementById(id);
 $('add').onclick = () => {
   const name = $('name').value.trim();
   if (!name) return;
