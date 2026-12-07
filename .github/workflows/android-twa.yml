@@ -75,6 +75,9 @@ jobs:
           sudo mkdir -p "$ANDROID_HOME/tools/bin"
           sudo ln -sf "$SDKM" "$ANDROID_HOME/tools/bin/sdkmanager"
           ls -la "$ANDROID_HOME" "$ANDROID_HOME/tools/bin"
+          # Gradle (внутренний сборщик) по умолчанию пишет очень много, и Bubblewrap падает с "maxBuffer length exceeded". Просим писать только ошибки.
+          mkdir -p "$HOME/.gradle"
+          printf 'org.gradle.logging.level=quiet\norg.gradle.warning.mode=none\norg.gradle.console=plain\n' >> "$HOME/.gradle/gradle.properties"
           mkdir -p "$HOME/.bubblewrap"
           printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > "$HOME/.bubblewrap/config.json"
           cat "$HOME/.bubblewrap/config.json"
