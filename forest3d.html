@@ -6,12 +6,23 @@
 <title>DuoSound — 3D лес (тест)</title>
 <style>
   body { margin: 0; background: #16261f; color: #dfe; font-family: system-ui, sans-serif; overflow: hidden; }
-  /* Чистое полотно леса: пользователю оставлен только полноэкранный режим. */
-  #ui,#legend,#help,#box,#tip { display:none !important; }
-  #bar { left:50%; right:auto; bottom:14px; transform:translateX(-50%); width:auto; padding:0; background:transparent; }
-  #bar > *:not(.row), #bar .row > *:not(#fsBtn) { display:none !important; }
-  #bar .row { justify-content:center; }
-  #bar #fsBtn { display:block; padding:10px 16px; border:1px solid #625071; border-radius:12px; color:#f4eaff; background:rgba(24,20,34,.88); backdrop-filter:blur(14px); font-size:13px; }
+  /* Embedded forest: keep the actual viewing and graphics controls visible. */
+  #ui { display:none !important; }
+  #legend,#help,#tip,#box { display:none !important; }
+  body.embed #bar .row:nth-child(2){display:none!important}
+  body.embed #bar #helpBtn{display:none!important}
+  body.embed #bar{left:50%;right:auto;bottom:12px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);padding:8px 10px;border:1px solid #554366;border-radius:16px;background:rgba(18,16,25,.92);backdrop-filter:blur(16px);box-shadow:0 12px 40px #0007}
+  body.embed #bar .row{justify-content:center;gap:5px}
+  body.embed #qualityControls{display:flex;gap:6px;margin:0 0 6px}
+  body.embed #qualityControls button{flex:1;min-width:0;padding:8px 10px;font-size:12px}
+  body.embed #bar button{background:#282333;color:#f4eaff;border:1px solid #625071;border-radius:10px;padding:8px 10px;font-size:12px}
+  body.embed #bar #fsBtn{display:inline-flex}
+  @media(max-width:560px){
+    body.embed #bar{width:calc(100vw - 16px);padding:7px 8px;bottom:8px}
+    body.embed #bar button{flex:1;min-width:0;padding:8px 4px;font-size:11px}
+    body.embed #bar .row{gap:4px}
+    body.embed #qualityControls button{padding:8px 5px;font-size:11px}
+  }
   #ui { position: fixed; top: 0; left: 0; right: 0; padding: 8px; background: rgba(0,0,0,.35); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; z-index: 2; }
   #ui input, #ui select, #ui button { padding: 6px; border-radius: 6px; border: 0; }
   #info { font-size: 13px; opacity: .85; margin-left: auto; }
