@@ -47,7 +47,13 @@
       .app{grid-template-rows:minmax(0,1fr) 52px!important}
       .mobile-auth{gap:8px;min-width:0}
       .mobile-auth .account-menu{display:block;position:relative;width:auto;padding:0;flex:none}
-      .mobile-auth .avatar-trigger{width:34px;height:34px}
+      .mobile-auth .avatar-trigger{width:48px;height:48px;min-width:48px;min-height:48px;border-radius:14px;overflow:hidden;padding:0;display:grid;place-items:center}
+      .mobile-auth .avatar-photo{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+      .mobile-auth .avatar-mark{font-size:20px}
+      .mobile-auth{gap:10px}
+      .topbar{overflow:visible;position:relative;z-index:30}
+      .mobile-auth .account-menu{z-index:40}
+      .mobile-auth .dropdown{right:0;top:calc(100% + 10px);z-index:2000;max-width:min(280px,calc(100vw - 24px))}
       .mobile-auth .dropdown{display:none;position:absolute;right:0;left:auto;top:calc(100% + 9px);min-width:210px;z-index:1200}
       .mobile-auth .account-menu.open .dropdown{display:grid}
       .mobile-auth .account-menu:hover .dropdown{display:none}
