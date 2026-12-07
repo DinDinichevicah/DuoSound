@@ -84,6 +84,13 @@
       emit('queuechange', { action: 'enqueue-many', tracks: items });
       return items;
     },
+    replaceQueue(tracks) {
+      if (!Array.isArray(tracks)) throw new TypeError('Queue must be an array');
+      const items = tracks.map(normalizeTrack);
+      queue.splice(0, queue.length, ...items);
+      emit('queuechange', { action: 'replace', tracks: items });
+      return queue.slice();
+    },
     removeFromQueue(index) {
       if (!Number.isInteger(index) || index < 0 || index >= queue.length) return null;
       const removed = queue.splice(index, 1)[0];
