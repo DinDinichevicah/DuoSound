@@ -33,15 +33,17 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools,platforms;android-35,build-tools;35.0.0'
 
       - name: Install Bubblewrap
         run: npm install --global @bubblewrap/cli
 
       - name: Generate Android project
-        run: bubblewrap update --manifest=android
+        run: bubblewrap update --manifest=android/twa-manifest.json
 
       - name: Build unsigned APK for packaging validation
-        run: bubblewrap build --skipSigning --manifest=android
+        run: bubblewrap build --skipSigning --manifest=android/twa-manifest.json
 
       - name: Upload APK build output
         uses: actions/upload-artifact@v4
