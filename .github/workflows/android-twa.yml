@@ -83,7 +83,8 @@ jobs:
           cat "$HOME/.bubblewrap/config.json"
 
       - name: Generate Android project
-        run: bubblewrap update --manifest=android/twa-manifest.json --skipVersionUpgrade
+        working-directory: android   # generate и build должны запускаться из одной папки: там хранится контрольная метка настроек
+        run: bubblewrap update --manifest=./twa-manifest.json --skipVersionUpgrade
 
       # Ключ подписи. Если в GitHub добавлены секреты ANDROID_KEYSTORE_BASE64 и ANDROID_KEYSTORE_PASSWORD, берём настоящий ключ.
       # Иначе создаём ВРЕМЕННЫЙ тестовый ключ: такой APK ставится на телефон, но следующая сборка будет подписана другим ключом.
